@@ -1,0 +1,6 @@
+﻿{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "dashboard", "runtimeExecutable": "py", "runtimeArgs": ["-3.13", "dash.py", "serve"], "port": 8787 }
+  ]
+}

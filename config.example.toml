@@ -1,0 +1,116 @@
+# Copy to config.toml and fill in. config.toml stays on your PC only.
+
+[server]
+host = "127.0.0.1"        # keep localhost; reach it from the laptop through an SSH tunnel
+port = 8787
+refresh_minutes = 60      # auto refresh interval
+
+[brief]
+enabled = true            # Claude writes a short daily brief from the collected data
+model = "haiku"           # cheapest model; "sonnet" if you want better writing
+quiet_hours = [1, 7]      # skip Claude calls between 1am and 7am (data still refreshes)
+min_hours = 2             # at most one Claude call per 2h on auto refresh; `dash refresh --brief` forces one
+
+[google]
+# OAuth desktop client file from Google Cloud Console (see README)
+credentials_file = "secrets/google_credentials.json"
+calendar_ids = ["primary"]
+calendar_days_ahead = 7
+gmail_query = "is:unread newer_than:3d -category:promotions -category:social"
+gmail_max = 15
+
+[carmen]
+# Easiest: Carmen > Calendar > "Calendar Feed" link (.ics). No token needed.
+ics_url = ""
+# Optional: Account > Settings > New Access Token. Gives the real to-do list.
+base_url = "https://osu.instructure.com"
+api_token = ""
+days_ahead = 10
+
+[notion]
+token = ""                # internal integration secret (secret_... / ntn_...)
+database_id = ""          # tasks database, shared with the integration
+title_prop = "Name"
+date_prop = "Due"
+status_prop = "Status"
+done_values = ["Done", "Complete", "Completed"]
+
+[market]
+indices = ["^GSPC", "^IXIC", "^DJI", "^RUT", "^VIX", "^TNX", "DX-Y.NYB", "CL=F", "GC=F", "BTC-USD"]
+watchlist = ["NVDA", "INTC", "AAPL", "MSFT", "FITB"]
+
+[news]
+per_feed = 6
+market_feeds = [
+  "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+  "https://feeds.marketwatch.com/marketwatch/topstories/",
+  "https://finance.yahoo.com/news/rssindex",
+]
+world_feeds = [
+  "https://feeds.bbci.co.uk/news/world/rss.xml",
+  "https://feeds.npr.org/1004/rss.xml",
+  "https://www.aljazeera.com/xml/rss/all.xml",
+]
+
+[strata]
+# api_key = ""            # optional, sent as Authorization: Bearer
+url = ""                  # e.g. "http://127.0.0.1:1234" — filled in later
+
+[jarvis]
+# Folders Jarvis may list/read without asking and write to with approval. Everything else is off limits.
+allowed_folders = ["~/Documents/Jarvis", "~/Desktop", "~/Downloads"]
+# Never touched, even if you approve. Checked after expanding ~, env vars, .. and junctions.
+blocked_paths = [
+  "~/.ssh", "secrets",
+  "~/AppData/Local/Google/Chrome/User Data", "~/AppData/Local/Microsoft/Edge/User Data",
+  "~/AppData/Roaming/Mozilla/Firefox/Profiles", "~/AppData/Local/BraveSoftware",
+  "~/AppData/Roaming/Bitwarden", "~/AppData/Local/1Password", "~/AppData/Roaming/KeePass", "~/AppData/Roaming/KeePassXC",
+]
+# Regexes (case-insensitive) that block a PowerShell command outright.
+blocked_commands = [
+  '\bformat(\.com)?\s+[a-z]:', '\bdiskpart\b', '\breg(\.exe)?\s+(add|delete|import|load)',
+  '\bHK(LM|CU|CR|U|CC):', 'Registry::', '(Set|New|Remove)-ItemProperty',
+  'Set-MpPreference', 'Add-MpPreference', 'Disable-?(Windows)?(Defender|Firewall)',
+  'netsh\s+(adv)?firewall', 'Set-NetFirewallProfile', 'Invoke-Expression', '\biex\b',
+  'DownloadString', 'bcdedit', 'cipher\s+/w', 'vssadmin\s+delete',
+]
+max_steps = 12
+tool_output_chars = 4000
+history_token_budget = 20000
+powershell_timeout = 30
+
+[jarvis.desktop]
+# Windows-MCP over stdio. Used only in the "operator" profile.
+command = ["uvx", "windows-mcp", "serve"]
+auto = ["Snapshot", "WaitFor", "Wait"]                       # reading UI state
+ask = ["App", "Click", "Type", "Scroll", "Move", "Shortcut", "MultiSelect", "MultiEdit", "Process"]
+# Everything else Windows-MCP offers (its PowerShell, FileSystem, Registry, Clipboard, Scrape...) is not exposed:
+# Jarvis has guarded versions of those, and registry edits are blocked.
+
+# Phase 4: alerts go to a Windows toast + your phone via ntfy.sh (install the ntfy app, subscribe to the topic).
+# Pick a long random topic name: anyone who knows it can read your alerts.
+[alerts]
+ntfy_topic = ""
+due_hours = 24
+move_pct = 3
+calendar_minutes = 15
+toast = true
+
+# Routines run on the local model (or a plain template if it's not set). No Claude.
+[[routines]]
+name = "morning"
+at = "08:00"
+days = "mon-fri"
+kind = "brief"
+
+[[routines]]
+name = "market_open"
+at = "09:35"
+days = "mon-fri"
+kind = "market"
+
+[[routines]]
+name = "market_close"
+at = "16:05"
+days = "mon-fri"
+kind = "market"

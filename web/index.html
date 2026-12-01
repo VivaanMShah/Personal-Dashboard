@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistant</title>
+<style>
+  :root{--bg:#f4f3ef;--card:#fff;--ink:#1f1e1b;--dim:#7a786f;--line:#e5e3dc;--acc:#c96442;--acc2:#fbeee8;--up:#1f8a46;--down:#c8372d;--warn:#b7791f}
+  @media (prefers-color-scheme:dark){:root{--bg:#161614;--card:#1f1f1c;--ink:#ecebe5;--dim:#9a978d;--line:#302f2b;--acc:#e2875f;--acc2:#2c211c;--up:#52c47a;--down:#ff6b5e;--warn:#e0a84a}}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  a{color:inherit;text-decoration:none} a:hover{color:var(--acc)}
+  button,input,textarea{font:inherit;color:inherit}
+  .app{display:grid;grid-template-columns:260px minmax(0,1fr) 340px;height:100vh}
+  @media (max-width:1100px){.app{grid-template-columns:minmax(0,1fr) 320px}.rail{display:none}}
+  @media (max-width:760px){.app{grid-template-columns:1fr;height:auto}.side{border-left:none}}
+  .dim{color:var(--dim);font-size:13px}
+  .lbl{font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);font-weight:600;margin:18px 0 8px}
+
+  /* left rail: your day at a glance */
+  .rail{padding:22px 18px;border-right:1px solid var(--line);overflow:auto}
+  .me{display:flex;align-items:center;gap:10px}
+  .orb{width:36px;height:36px;border-radius:50%;background:radial-gradient(circle at 30% 30%,#f2b493,var(--acc));flex:none}
+  .orb.busy{animation:pulse 1.2s ease-in-out infinite}
+  @keyframes pulse{50%{transform:scale(.86);opacity:.7}}
+  .ring{display:flex;align-items:center;gap:14px;margin-top:18px}
+  .ring svg{flex:none}
+  .ring b{font-size:22px;display:block;line-height:1}
+  .next{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .quick{display:flex;flex-direction:column;gap:6px}
+  .quick button{text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 11px;cursor:pointer}
+  .quick button:hover{border-color:var(--acc);color:var(--acc)}
+  .mini{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:13px;font-variant-numeric:tabular-nums}
+  .up{color:var(--up)} .down{color:var(--down)}
+
+  /* center: conversation */
+  .main{display:flex;flex-direction:column;min-height:0}
+  .top{display:flex;align-items:center;gap:10px;padding:16px 26px;border-bottom:1px solid var(--line)}
+  .top h1{font-size:18px;margin:0;font-weight:600}
+  .top .sp{flex:1}
+  .ghost{border:1px solid var(--line);background:none;border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px}
+  .ghost:hover{border-color:var(--acc)}
+  .thread{flex:1;overflow:auto;padding:24px 26px;display:flex;flex-direction:column;gap:14px}
+  .m{display:flex;gap:10px;max-width:760px}
+  .m .orb{width:26px;height:26px;margin-top:2px}
+  .m .body{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:11px 15px;white-space:pre-wrap;min-width:0}
+  .m.u{align-self:flex-end}
+  .m.u .body{background:var(--acc);border-color:var(--acc);color:#fff}
+  .done{margin-top:8px;display:flex;flex-direction:column;gap:3px}
+  .done span{font-size:13px;color:var(--up)} .done span::before{content:"✓ "}
+  .sugg{display:flex;flex-direction:column;gap:8px;margin-top:6px;white-space:normal}
+  .sg{display:flex;gap:10px;align-items:center;background:var(--acc2);border-radius:10px;padding:8px 10px}
+  .sg p{margin:0;flex:1;font-size:14px}
+  .sg button{border:none;border-radius:7px;padding:4px 10px;cursor:pointer;font-size:12.5px;background:var(--acc);color:#fff}
+  .sg button.no{background:none;color:var(--dim)}
+  .setup input{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;width:100%;margin-top:4px}
+  .setup form{display:flex;gap:6px;align-items:flex-end;margin:8px 0}
+  .compose{padding:14px 26px 20px}
+  .box{display:flex;gap:8px;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 8px 8px 14px;max-width:760px}
+  .box:focus-within{border-color:var(--acc)}
+  .box textarea{flex:1;border:none;background:none;resize:none;outline:none;max-height:140px;padding:6px 0}
+  .send{border:none;background:var(--acc);color:#fff;border-radius:10px;padding:7px 14px;cursor:pointer}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;max-width:760px}
+  .chips button{border:1px solid var(--line);background:none;border-radius:99px;padding:3px 11px;font-size:12.5px;color:var(--dim);cursor:pointer}
+  .chips button:hover{color:var(--acc);border-color:var(--acc)}
+
+  /* right: your stuff */
+  .side{border-left:1px solid var(--line);overflow:auto;padding:16px 18px}
+  .add{display:flex;gap:6px}
+  .add input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:7px 10px}
+  .add input:focus{outline:none;border-color:var(--acc)}
+  .grp{font-size:12px;font-weight:600;margin:14px 0 4px;display:flex;gap:6px}
+  .grp.late{color:var(--down)} .grp.today{color:var(--acc)}
+  .task{display:flex;gap:9px;align-items:flex-start;padding:6px 0}
+  .chk{width:17px;height:17px;border:1.5px solid var(--dim);border-radius:50%;background:none;cursor:pointer;flex:none;margin-top:3px}
+  .chk:hover{background:var(--up);border-color:var(--up)}
+  .task .t{flex:1;min-width:0;font-size:14px}
+  .task .s{font-size:12px;color:var(--dim)}
+  .task .x{border:none;background:none;color:var(--dim);cursor:pointer;opacity:0}
+  .task:hover .x{opacity:1}
+  .dot{width:7px;height:7px;border-radius:50%;flex:none;margin:7px 5px 0}
+  details{margin-top:6px}
+  summary{cursor:pointer;list-style:none;font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);font-weight:600;margin:18px 0 6px}
+  summary::after{content:" ▾"}
+  .it{padding:5px 0;font-size:13.5px;border-top:1px solid var(--line)}
+  .it:first-of-type{border-top:none}
+  .empty{color:var(--dim);font-size:13px;padding:4px 0}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="me"><div class="orb" id="orb"></div><div><b>Your assistant</b><div class="dim" id="state">Ready</div></div></div>
+    <div class="ring" id="ring"></div>
+    <div class="lbl">Up next</div>
+    <div class="next" id="next"></div>
+    <div class="lbl">Ask me to</div>
+    <div class="quick">
+      <button data-q="Plan my day. Look at what's due and my calendar, then add time-blocked tasks for today.">Plan my day</button>
+      <button data-q="Take my biggest or nearest deadline and break it into 3-4 smaller tasks with due times before the deadline.">Break down my biggest task</button>
+      <button data-q="Which emails actually need a reply from me, and what should I say?">Triage my email</button>
+      <button data-q="Anything overdue or unrealistic? Reschedule what makes sense and tell me what you moved.">Clean up my schedule</button>
+      <button data-q="Give me a quick market recap and the reason behind the biggest move.">Market recap</button>
+    </div>
+    <div class="lbl" id="mktLbl">Markets</div>
+    <div class="mini" id="mini"></div>
+  </aside>
+
+  <main class="main">
+    <div class="top"><h1 id="hello">Hi Vivaan</h1><span class="dim" id="today"></span><span class="sp"></span>
+      <span class="dim" id="updated"></span><button class="ghost" id="refresh">Refresh</button></div>
+    <div class="thread" id="thread"></div>
+    <div class="compose">
+      <form class="box" id="askForm"><textarea id="askIn" rows="1" placeholder="Tell me what you need. I can add, finish and move your tasks."></textarea><button class="send">Send</button></form>
+      <div class="chips"><button data-q="What should I focus on right now?">What now?</button><button data-q="What's due this week?">This week</button><button data-q="Give me 3 tips to be more organized based on my list.">Organization tips</button></div>
+    </div>
+  </main>
+
+  <aside class="side">
+    <form class="add" id="addForm" autocomplete="off"><input id="addTitle" placeholder="Quick add: “essay draft fri 5pm”"><button class="ghost">Add</button></form>
+    <div id="tasks"></div>
+    <details id="calD" open><summary>Calendar</summary><div id="cal"></div></details>
+    <details id="mailD" open><summary>Email</summary><div id="mail"></div></details>
+    <details><summary>Headlines</summary><div id="news"></div></details>
+  </aside>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtDate=d=>new Date(d).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'});
+let S={}, history=[], greeted=false;
+const SRC={mine:'#c96442',carmen:'#bb0000',notion:'#7a786f',calendar:'#2f6fed'};
+
+async function api(path,method='GET',body){
+  const r=await fetch(path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.detail||r.statusText);
+  return j;
+}
+const busy=on=>{$('orb').classList.toggle('busy',on);$('state').textContent=on?'Working…':'Ready'};
+
+function due(d){ if(!d) return null; return new Date(d.length<=10?d+'T23:59':d) }
+function label(d){
+  const t=due(d); if(!t) return '';
+  const days=Math.round((new Date(t.toDateString())-new Date(new Date().toDateString()))/864e5);
+  const time=d.length>10?t.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'';
+  return days<0?`${-days}d overdue`:days===0?`today ${time}`:days===1?`tomorrow ${time}`:days<7?t.toLocaleDateString([], {weekday:'short'})+' '+time:t.toLocaleDateString([], {month:'short',day:'numeric'});
+}
+
+/* ---------- thread ---------- */
+function say(who,html,extra=''){
+  const el=document.createElement('div'); el.className='m '+(who==='me'?'u':'a');
+  el.innerHTML=(who==='me'?'':'<div class="orb"></div>')+`<div class="body">${html}${extra}</div>`;
+  $('thread').appendChild(el); $('thread').scrollTop=1e9; return el;
+}
+const doneList=d=>d?.length?`<div class="done">${d.map(x=>`<span>${esc(x)}</span>`).join('')}</div>`:'';
+
+async function ask(q){
+  say('me',esc(q)); const m=say('ai','<span class="dim">Thinking…</span>'); busy(true);
+  try{
+    const r=await api('/api/ask','POST',{question:q,history});
+    m.querySelector('.body').innerHTML=esc(r.reply)+doneList(r.done);
+    history.push({role:'user',content:q},{role:'assistant',content:r.reply});
+    if(r.done?.length) load();
+  }catch(e){ m.querySelector('.body').innerHTML=claudeErr(e) }
+  busy(false);
+}
+const claudeErr=e=>/logged in|login/i.test(e.message)
+  ?`I can't reach Claude yet. Open a terminal, run <b>claude</b>, type <b>/login</b>, then try again.`
+  :`<span style="color:var(--down)">${esc(e.message)}</span>`;
+
+async function greet(){
+  greeted=true;
+  const h=new Date().getHours(), open=S.tasks||[];
+  const late=open.filter(t=>due(t.due)&&due(t.due)<new Date()).length;
+  const todayN=open.filter(t=>label(t.due).startsWith('today')).length;
+  let hi=`${h<12?'Good morning':h<18?'Good afternoon':'Good evening'}, Vivaan. `;
+  hi+= open.length?`You have ${todayN} thing${todayN==1?'':'s'} due today`+(late?` and ${late} overdue`:'')+'.':'Your list is clear.';
+  if(S.brief?.text) hi+=`\n\n${S.brief.text}`;
+  say('ai',esc(hi));
+  await setupMsg();
+  const m=say('ai','<span class="dim">Looking for ways to help… (takes about 30 seconds)</span>');
+  try{ renderSugg(m,await api('/api/suggestions')) }catch(e){ m.querySelector('.body').innerHTML=claudeErr(e) }
+}
+
+function renderSugg(m,s){
+  const items=s.items||[];
+  if(!items.length){m.remove();return}
+  m.querySelector('.body').innerHTML=`Some ideas for right now:<div class="sugg">${items.map((it,i)=>`
+    <div class="sg" data-i="${i}"><p>${esc(it.text)}</p>${it.action?`<button data-ok="${i}">Do it</button>`:''}<button class="no" data-no="${i}">✕</button></div>`).join('')}</div>
+    <div style="margin-top:8px"><button class="ghost" data-more="1">New ideas</button></div>`;
+  m.onclick=async e=>{
+    const d=e.target.dataset;
+    if(d.no) e.target.closest('.sg').remove();
+    if(d.ok){ try{ const r=await api('/api/action','POST',items[d.ok].action); e.target.closest('.sg').innerHTML=`<p style="color:var(--up)">✓ ${esc(r.done)}</p>`; load() }catch(err){ alert(err.message) } }
+    if(d.more){ m.querySelector('.body').innerHTML='<span class="dim">Thinking up new ideas…</span>'; busy(true);
+      try{ renderSugg(m,await api('/api/suggestions?force=true')) }catch(err){ m.querySelector('.body').innerHTML=claudeErr(err) } busy(false) }
+  };
+}
+
+async function setupMsg(){
+  let st; try{st=await api('/api/setup')}catch{return}
+  const parts=[];
+  if(!st.carmen) parts.push(`<form data-set="carmen.ics_url"><label style="flex:1"><b>Carmen</b> <span class="dim">Calendar → Calendar Feed link</span><input placeholder="https://osu.instructure.com/feeds/calendars/…ics"></label><button class="ghost">Save</button></form>`);
+  if(!st.notion) parts.push(`<form data-set="notion.token"><label style="flex:1"><b>Notion</b> <span class="dim">integration secret (<a href="https://www.notion.so/my-integrations" target="_blank">get one</a>)</span><input type="password"></label><button class="ghost">Save</button></form>
+    <form data-set="notion.database_id"><label style="flex:1"><span class="dim">Notion tasks database ID</span><input></label><button class="ghost">Save</button></form>`);
+  if(!st.google) parts.push(st.google_creds
+    ?`<p><b>Google</b> <button class="ghost" id="gConnect">${st.google_auth==='waiting'?'Waiting for sign-in…':'Sign in with Google'}</button></p>`
+    :`<p><b>Google Calendar + Gmail</b> <span class="dim">Create a Desktop OAuth client in <a href="https://console.cloud.google.com/apis/credentials" target="_blank">Google Cloud</a>, enable Calendar + Gmail APIs, then pick the JSON:</span><br><input type="file" id="gFile" accept=".json"></p>`);
+  if(!parts.length) return;
+  const m=say('ai',`To help with your classes, email and calendar, I need access to a few things:<div class="setup">${parts.join('')}</div>`);
+  m.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,[section,key]=f.dataset.set.split('.'),v=f.querySelector('input').value.trim();if(!v)return;
+    await api('/api/settings','POST',{section,key,value:v});f.innerHTML='<span style="color:var(--up)">✓ Saved, pulling your data…</span>';setTimeout(load,4000)});
+  m.addEventListener('click',async e=>{if(e.target.id==='gConnect'){await api('/api/connect/google','POST');e.target.textContent='Waiting for sign-in… (check your browser)'}});
+  m.addEventListener('change',async e=>{if(e.target.id!=='gFile')return;
+    try{await api('/api/connect/google/credentials','POST',JSON.parse(await e.target.files[0].text()));e.target.outerHTML='<button class="ghost" id="gConnect">Sign in with Google</button>'}catch(err){alert('Could not use that file: '+err.message)}});
+}
+
+/* ---------- side + rail ---------- */
+function render(){
+  const h=new Date().getHours();
+  $('hello').textContent=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
+  $('today').textContent=new Date().toLocaleDateString([], {weekday:'long',month:'long',day:'numeric'});
+  $('updated').textContent=S.status?.refreshing?'Updating…':S.updated?'Updated '+new Date(S.updated).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'';
+  const ts=S.tasks||[], now=new Date();
+  const groups={Overdue:[],Today:[],Upcoming:[],Anytime:[]};
+  ts.forEach(t=>{const d=due(t.due),l=label(t.due);(!d?groups.Anytime:d<now?groups.Overdue:l.startsWith('today')?groups.Today:groups.Upcoming).push(t)});
+  $('tasks').innerHTML=ts.length?Object.entries(groups).filter(([,v])=>v.length).map(([k,v])=>`
+    <div class="grp ${k==='Overdue'?'late':k==='Today'?'today':''}">${k} <span class="dim">${v.length}</span></div>
+    ${v.map(t=>`<div class="task">${t.source==='mine'?`<button class="chk" data-done="${t.id}" title="Done"></button>`:`<span class="dot" style="background:${SRC[t.source]||'#999'}" title="${esc(t.source)}"></span>`}
+      <div class="t">${t.url?`<a href="${esc(t.url)}" target="_blank">${esc(t.title)}</a>`:esc(t.title)}<div class="s">${[label(t.due),t.course||(t.source!=='mine'?t.source:'')].filter(Boolean).map(esc).join(' · ')}</div></div>
+      ${t.source==='mine'?`<button class="x" data-del="${t.id}" title="Delete">✕</button>`:''}</div>`).join('')}`).join('')
+    :'<div class="empty" style="margin-top:12px">Nothing on your list. Add something or ask me to plan your day.</div>';
+
+  // progress ring
+  const dn=S.done_today||0, todo=groups.Today.length+groups.Overdue.length, tot=dn+todo, pct=tot?dn/tot:0, C=2*Math.PI*24;
+  $('ring').innerHTML=`<svg width="58" height="58"><circle cx="29" cy="29" r="24" fill="none" stroke="var(--line)" stroke-width="6"/>
+    <circle cx="29" cy="29" r="24" fill="none" stroke="var(--acc)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C*pct} ${C}" transform="rotate(-90 29 29)"/></svg>
+    <div><b>${dn}/${tot||0}</b><span class="dim">done today</span></div>`;
+  const nx=[...groups.Overdue,...groups.Today,...groups.Upcoming][0];
+  $('next').innerHTML=nx?`<div>${esc(nx.title)}</div><div class="dim">${esc(label(nx.due))}</div>`:'<span class="dim">Nothing scheduled.</span>';
+
+  const mk=[...(S.market||[]).slice(0,4),...(S.watchlist||[])];
+  $('mini').innerHTML=mk.map(q=>`<span>${esc(q.name)}</span><span class="${q.change_pct>=0?'up':'down'}">${q.change_pct>=0?'+':''}${q.change_pct.toFixed(2)}%</span>`).join('');
+  $('mktLbl').textContent=mk[0]?.asof?'Markets · as of '+fmtDate(mk[0].asof+'T12:00'):'Markets';
+
+  $('calD').hidden=!S.calendar?.length; $('mailD').hidden=!S.email?.length;
+  $('cal').innerHTML=(S.calendar||[]).map(e=>`<div class="it"><a href="${esc(e.url)}" target="_blank">${esc(e.title)}</a><div class="dim">${esc(label(e.due))}</div></div>`).join('');
+  $('mail').innerHTML=(S.email||[]).map(m=>`<div class="it"><b>${esc(m.from)}</b><div>${esc(m.title)}</div></div>`).join('');
+  $('news').innerHTML=[...(S.news_market||[]).slice(0,5),...(S.news_world||[]).slice(0,5)].map(n=>`<div class="it"><a href="${esc(n.url)}" target="_blank">${esc(n.title)}</a><div class="dim">${esc(n.source)}</div></div>`).join('');
+}
+
+async function load(){ try{S=await api('/api/snapshot');render();if(!greeted)greet()}catch{$('updated').textContent='Server offline'} }
+
+/* quick add with natural dates: "essay fri 5pm", "call mom tomorrow", "lab today 3pm" */
+function parseQuick(s){
+  const days=['sun','mon','tue','wed','thu','fri','sat']; let d=null, m;
+  const now=new Date();
+  if(m=s.match(/\b(today|tonight|tomorrow|tmrw|sun|mon|tue|wed|thu|fri|sat)\w*\b/i)){
+    const w=m[1].toLowerCase(); d=new Date(now);
+    if(w==='tomorrow'||w==='tmrw') d.setDate(d.getDate()+1);
+    else if(days.includes(w)){ let k=(days.indexOf(w)-d.getDay()+7)%7||7; d.setDate(d.getDate()+k) }
+    d.setHours(w==='tonight'?21:23,w==='tonight'?0:59,0,0); s=s.replace(m[0],'');
+  }
+  if(m=s.match(/\b(\d{1,2})(?::(\d\d))?\s*(am|pm)\b/i)){
+    d=d||new Date(now); let hr=+m[1]%12+(m[3].toLowerCase()==='pm'?12:0); d.setHours(hr,+(m[2]||0),0,0); s=s.replace(m[0],'');
+  }
+  const pad=n=>String(n).padStart(2,'0');
+  return {title:s.replace(/\s+/g,' ').trim(),due:d?`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`:null};
+}
+
+$('addForm').onsubmit=async e=>{e.preventDefault();const p=parseQuick($('addTitle').value);if(!p.title)return;
+  await api('/api/tasks','POST',p);$('addTitle').value='';load()};
+$('tasks').onclick=async e=>{const d=e.target.dataset;
+  if(d.done){e.target.closest('.task').style.opacity=.3;await api(`/api/tasks/${d.done}/done`,'POST');load()}
+  if(d.del&&confirm('Delete this task?')){await api(`/api/tasks/${d.del}`,'DELETE');load()}};
+$('askForm').onsubmit=e=>{e.preventDefault();const q=$('askIn').value.trim();if(q){$('askIn').value='';ask(q)}};
+$('askIn').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('askForm').requestSubmit()}};
+document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>ask(b.dataset.q));
+$('refresh').onclick=async()=>{await api('/api/refresh','POST',{});$('updated').textContent='Updating…';setTimeout(load,5000)};
+
+load(); setInterval(()=>api('/api/snapshot').then(s=>{S=s;render()}).catch(()=>{}),60000);
+</script>
+</body>
+</html>
