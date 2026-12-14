@@ -14,7 +14,7 @@ from . import background
 from .agents.api import router as agents_router
 from .chat.api import router as chat_router
 from .config import ROOT
-from .routes import alerts, autopilot, chats, dashboard, decisions, history, ideas, invest, markets, model, setup, tasks, workbench
+from .routes import alerts, autopilot, chats, dashboard, decisions, history, ideas, invest, markets, model, power, setup, tasks, workbench
 from heatmap.api import router as heatmap_router
 
 NEXT_OUT = ROOT / "web-next" / "out"
@@ -29,7 +29,7 @@ async def _lifespan(_app):
 
 app = FastAPI(title="Vivaan Dashboard", lifespan=_lifespan)
 
-for r in (autopilot, dashboard, tasks, markets, alerts, ideas, invest, setup, model, chats, history, decisions, workbench):
+for r in (autopilot, dashboard, tasks, markets, alerts, ideas, invest, setup, model, power, chats, history, decisions, workbench):
     app.include_router(r.router)
 app.include_router(chat_router, prefix="/api/chat")
 app.include_router(chat_router, prefix="/api/jarvis", include_in_schema=False)  # old path, for pages cached before the rename

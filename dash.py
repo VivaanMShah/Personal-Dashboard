@@ -7,6 +7,9 @@
   dash brief                 print the latest brief in the terminal
   dash chat stop|log         stop the Chat agent / show its last 20 tool calls (`dash jarvis` still works)
   dash auth google           one-time Google login (run on the PC, not over SSH)
+  dash agent on|off|status [model|bot|all] [--url URL] [--force]
+                             turn the local model and Hermes bots on/off. Works from another computer on your
+                             Tailscale: pass --url (or set DASH_URL) to https://<pc>.<tailnet>.ts.net/hermes
   dash autostart on|off|status   start the server hidden at Windows login (restarts if it crashes)
 """
 import argparse
@@ -18,6 +21,31 @@ import sys
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def agent_power(argv):
+    """`dash agent ...`. Standard library only and no config.toml, so a bare clone on another computer can run it."""
+    p = argparse.ArgumentParser(prog="dash agent")
+    p.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
+    p.add_argument("what", choices=["model", "bot", "all"], nargs="?", default="all")
+    p.add_argument("--url", default=os.environ.get("DASH_URL") or "http://127.0.0.1:8787", help="dashboard address (or set DASH_URL)")
+    p.add_argument("--force", action="store_true", help="stop the bots even if they're in the middle of something")
+    a = p.parse_args(argv)
+    body = None if a.action == "status" else json.dumps({"what": a.what, "on": a.action == "on", "force": a.force}).encode()
+    req = urllib.request.Request(a.url.rstrip("/") + "/api/power", data=body, headers={"Content-Type": "application/json", "X-Dash": "1"})
+    try:
+        s = json.loads(urllib.request.urlopen(req, timeout=180).read())
+    except OSError as e:
+        sys.exit(f"can't reach the dashboard at {a.url}: {e}\nIs the PC awake, and is this computer on your Tailscale?")
+    print(f"model: {s['model']['state']}" + (f" ({s['model']['name']})" if s["model"].get("name") else ""))
+    print(f"bots:  {s['bot']['state']}" + (f" ({', '.join(b['name'] for b in s['bot']['bots'])})" if s["bot"].get("bots") else ""))
+    for k, v in (s.get("errors") or {}).items():
+        print(f"{k} failed: {v}" + (" (add --force to interrupt it)" if k == "bot" and a.action == "off" and not a.force else ""))
+    sys.exit(1 if s.get("errors") else 0)
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["agent"]:
+    agent_power(sys.argv[2:])
 
 from agent import config, refresh, store  # noqa: E402
 
