@@ -96,6 +96,16 @@ ssh -N -L 8787:127.0.0.1:8787 shahv@vivaan-pc
 ```
 (`vivaan-pc` = Tailscale name, or the PC's IP.) Then open http://localhost:8787 on the laptop.
 
+Or skip the tunnel: `tailscale serve --bg --set-path /hermes 8787` on the PC publishes it to your own Tailscale devices at
+`https://<pc>.<tailnet>.ts.net/hermes` (never use `tailscale funnel`, that's the public internet; the page has no login).
+
+**Turn the agent on/off from anywhere:** the power button in the header, or on any computer with Python and this repo:
+```powershell
+$env:DASH_URL = "https://<pc>.<tailnet>.ts.net/hermes"
+python dash.py agent on        # model + Hermes bots; also: off, status, `on bot`, `off model`
+```
+The dashboard server stays up when the agent is off, so you can always turn it back on. The PC has to be awake.
+
 Commands over SSH:
 ```
 ssh shahv@vivaan-pc dash refresh          # refresh now

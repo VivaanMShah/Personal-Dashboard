@@ -5,6 +5,7 @@ import Log from "@/components/log/Log";
 import ChatTab from "@/components/chat/ChatTab";
 import Customize from "@/components/shared/Customize";
 import Brain from "@/components/shared/Brain";
+import Power from "@/components/shared/Power";
 import MarketsPage from "@/components/markets/MarketsPage";
 import { PrefsProvider, TABS as ALL_TABS, usePrefs } from "@/components/shared/prefs";
 // Markets keeps the key "heatmap" so old #heatmap?t=NVDA links keep working
@@ -50,6 +51,7 @@ function Header({ tabs, onCustomize, onSearch }) {
       </div>
       <span className="sp" />
       {tabs}
+      <Power />
       <button className="gear" onClick={onSearch} title="Search everything (Ctrl+K)" aria-label="Search everything">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
       </button>

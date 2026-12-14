@@ -12,6 +12,7 @@ This folder is Vivaan's personal dashboard. When he runs `claude` here, act as h
 - `dash refresh` / `dash refresh --brief`
 - `dash add "title" --due 2026-11-25T23:59` · `dash tasks` · `dash done <id>`
 - `dash brief` · `dash chat stop|log`
+- `dash agent on|off|status [model|bot|all]`: local model + Hermes gateway on/off (`agent/power.py`, `/api/power`, header button `components/shared/Power.jsx`); `--url`/`DASH_URL` runs it from another Tailscale device
 - `dash autostart on|off|status`: server runs hidden from Windows login with a watchdog (logs in data/server.log)
 
 ## Layout

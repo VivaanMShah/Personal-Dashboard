@@ -6,7 +6,7 @@ export const rel = (p) => (p.startsWith("/") && !p.startsWith("//") ? "." + p : 
 export async function api(path, method = "GET", body) {
   const r = await fetch(rel(path), {
     method,
-    headers: body ? { "Content-Type": "application/json" } : {},
+    headers: { "X-Dash": "1", ...(body ? { "Content-Type": "application/json" } : {}) }, // X-Dash: see routes/power.py
     body: body ? JSON.stringify(body) : undefined,
   });
   const j = await r.json().catch(() => ({}));

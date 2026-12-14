@@ -326,3 +326,30 @@ a.st-doc:hover { border-color: var(--line-2); transform: translateY(-1px); }
   .ap-st { font-size: 12px; }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) { .nt-read.sheet.on { animation: none; } }
+
+/* ---------- header power button (Power.jsx) ---------- */
+.pw { position: relative; display: inline-flex; }
+@media (min-width: 761px) { .pw .gear { position: relative; } } /* on a phone .gear is already pinned top right */
+.pw-dot { position: absolute; right: 5px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: #8a8a8a; }
+.pw-dot.on { background: #3ccf7a; }
+.pw-dot.mid { background: #f0a93a; }
+.pw-pop { position: absolute; right: 0; top: calc(100% + 10px); z-index: 60; width: 270px; padding: 14px; border-radius: 14px; color: var(--ink-r); background: var(--card, var(--bg)); border: 1px solid color-mix(in srgb, var(--ink-r) 22%, transparent); box-shadow: 0 14px 40px rgba(0, 0, 0, .35); text-align: left; }
+.pw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 14px; }
+.pw-sub { color: var(--dim-r); font-size: 12px; margin-top: 2px; }
+.pw-sw { flex: none; position: relative; width: 46px; height: 28px; padding: 0; border: 0; border-radius: 99px; cursor: pointer; background: color-mix(in srgb, var(--ink-r) 25%, transparent); transition: background .15s; }
+.pw-sw i { position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.pw-sw.on { background: #2fa862; }
+.pw-sw.on i { transform: translateX(18px); }
+.pw-sw:disabled { opacity: .5; cursor: default; }
+.pw-err { margin: 6px 0; font-size: 12px; color: #ff8d7a; overflow-wrap: anywhere; }
+.pw-err .btn { margin-left: 8px; }
+.pw-all { display: flex; gap: 8px; margin-top: 8px; }
+.pw-all .btn { flex: 1; justify-content: center; }
+@media (max-width: 760px) {
+  .top { padding-right: 140px !important; }
+  .top .hi { font-size: 15.5px !important; }
+  .top .logo { display: none; } /* makes room for the third button */
+  .top .pw { position: static; }
+  .top .pw .gear { right: calc(100px + env(safe-area-inset-right)) !important; }
+  .pw-pop { position: fixed; top: calc(62px + env(safe-area-inset-top)); right: 12px; left: 12px; width: auto; }
+}
