@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
 from .. import background, settings
-from ..config import SECRETS, load, resolve, set_value
+from ..config import DATA, SECRETS, load, resolve, set_value
 
 router = APIRouter()
 
@@ -55,10 +55,15 @@ def test_connection(what: str):
 @router.get("/api/setup")
 def setup():
     """Which sources are connected (booleans only, never the values)."""
-    from ..sources.google_src import TOKEN
+    from ..sources.google_src import EXPIRED, TOKEN
     cfg = load()
+    try:
+        errors = json.loads((DATA / "snapshot.json").read_text(encoding="utf-8")).get("errors") or {}
+    except (OSError, ValueError):
+        errors = {}
     return {
         "google": TOKEN.exists(),
+        "google_expired": EXPIRED in str(errors.get("calendar", "")),
         "google_creds": resolve(cfg["google"]["credentials_file"]).exists(),
         "carmen": bool(cfg["carmen"].get("ics_url") or cfg["carmen"].get("api_token")),
         "notion": bool(cfg["notion"].get("token") and cfg["notion"].get("database_id")),

@@ -81,3 +81,29 @@ def test_other_sites_are_refused():
         setup.own_page(x_dash=None, sec_fetch_site="cross-site")
     setup.own_page(x_dash="1", sec_fetch_site=None)
     setup.own_page(x_dash=None, sec_fetch_site="same-origin")
+
+
+def test_expired_google_sign_in_can_be_redone(monkeypatch, tmp_path):
+    from google.auth.exceptions import RefreshError
+    from google.oauth2.credentials import Credentials
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    from agent.sources import google_src
+
+    class Old:
+        valid, expired, refresh_token = False, True, "r"
+        def refresh(self, _): raise RefreshError("invalid_grant")
+
+    class New:
+        def to_json(self): return "{}"
+
+    class Flow:
+        def run_local_server(self, port): return New()
+    monkeypatch.setattr(google_src, "TOKEN", tmp_path / "t.json")
+    (tmp_path / "t.json").write_text("old")
+    monkeypatch.setattr(Credentials, "from_authorized_user_file", lambda *a: Old())
+    monkeypatch.setattr(InstalledAppFlow, "from_client_secrets_file", lambda *a: Flow())
+    cfg = {"google": {"credentials_file": "x"}}
+    with pytest.raises(RuntimeError, match="expired"):
+        google_src.get_creds(cfg)
+    assert isinstance(google_src.get_creds(cfg, interactive=True), New)
+    assert (tmp_path / "t.json").read_text() == "{}"

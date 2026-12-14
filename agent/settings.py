@@ -50,7 +50,7 @@ GROUPS = [
     ]),
 ]
 FIELDS = {(s, k): kind for _, _, _, fs in GROUPS for s, k, _, kind, _ in fs}
-DEFAULTS = {("autopilot", "enabled"): False, ("autopilot", "mode"): "act", ("ai", "claude_fallback"): True}
+DEFAULTS = {("autopilot", "enabled"): False, ("autopilot", "mode"): "act", ("ai", "claude_fallback"): False}
 
 
 def view(cfg: dict) -> list:

@@ -10,7 +10,11 @@ SCOPES = [
 TOKEN = SECRETS / "google_token.json"
 
 
+EXPIRED = "Google sign-in expired. Sign in again in Settings (on the PC)"
+
+
 def get_creds(cfg, interactive=False):
+    from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
@@ -20,13 +24,20 @@ def get_creds(cfg, interactive=False):
     if creds and creds.valid:
         return creds
     if creds and creds.expired and creds.refresh_token:
-        creds.refresh(Request())
-    elif interactive:
+        try:
+            creds.refresh(Request())
+        except RefreshError:  # revoked, or the 7-day limit of a Google app still in "Testing"
+            if not interactive:
+                raise RuntimeError(EXPIRED)
+            creds = None
+    else:
+        creds = None
+    if not creds and interactive:
         from google_auth_oauthlib.flow import InstalledAppFlow
 
         flow = InstalledAppFlow.from_client_secrets_file(str(resolve(cfg["google"]["credentials_file"])), SCOPES)
         creds = flow.run_local_server(port=0)
-    else:
+    elif not creds:
         raise RuntimeError("Google not authorized. Run: dash auth google (on the PC)")
     TOKEN.write_text(creds.to_json())
     return creds
