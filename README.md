@@ -88,6 +88,9 @@ For the real to-do list (skips submitted work), make a token in Account → Sett
 
 Restart after editing config: `Restart-ScheduledTask`, or just `Stop-ScheduledTask VivaanDashboard; Start-ScheduledTask VivaanDashboard`.
 
+## Settings page
+Header > sliders button > **Settings** (or open `/#settings`): paste your Carmen, Notion, Google, Reddit and alert details, press Save, then Test. It writes `config.toml`, which git ignores. Saved secrets are never shown again.
+
 ## Use it from the laptop
 The server only listens on 127.0.0.1, so nothing is exposed. Tunnel it:
 
