@@ -7,12 +7,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agent.jarvis import desktop  # noqa: E402
-from agent.jarvis.api import build_agent  # noqa: E402
-from agent.jarvis.mcp import MCPClient, MCPError  # noqa: E402
-from agent.jarvis.policy import ASK, AUTO, BLOCKED, Policy  # noqa: E402
-from agent.jarvis.tools import REGISTRY  # noqa: E402
-from tests.test_jarvis import env, run_agent, tools_msg, call, say  # noqa: E402,F401
+from agent.chat import desktop  # noqa: E402
+from agent.chat.api import build_agent  # noqa: E402
+from agent.chat.mcp import MCPClient, MCPError  # noqa: E402
+from agent.chat.policy import ASK, AUTO, BLOCKED, Policy  # noqa: E402
+from agent.chat.tools import REGISTRY  # noqa: E402
+from tests.test_chat_agent import env, run_agent, tools_msg, call, say  # noqa: E402,F401
 
 FAKE_SERVER = textwrap.dedent('''
     import sys, json
@@ -106,13 +106,13 @@ def test_required_and_optional_params(fake_mcp):
 
 def test_snapshot_defaults_to_text_tree(fake_mcp):
     t = desktop.tools(fake_mcp["cfg"])["desktop_snapshot"]
-    from agent.jarvis.tools import Ctx
+    from agent.chat.tools import Ctx
     out = t.fn({}, Ctx(cfg=fake_mcp["cfg"]))
     assert '"use_ui_tree": true' in out and '"use_vision": false' in out
 
 
 def test_snapshot_taints_then_click_needs_approval(fake_mcp):
-    from agent.jarvis.loop import Session
+    from agent.chat.loop import Session
     s = Session("op")
     s.approve_all.add("desktop_click")
     asked = []
@@ -134,8 +134,8 @@ def test_profiles(fake_mcp):
 
 
 def test_chat_profile_sends_no_tools(fake_mcp):
-    from tests.test_jarvis import FakeLLM
-    from agent.jarvis.loop import Session
+    from tests.test_chat_agent import FakeLLM
+    from agent.chat.loop import Session
     llm = FakeLLM([say("hi")])
     events = []
     build_agent(llm, fake_mcp["cfg"], "chat").run(Session("c"), "hello", events.append)

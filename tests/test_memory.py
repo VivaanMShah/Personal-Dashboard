@@ -4,10 +4,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agent.jarvis import memory  # noqa: E402
-from agent.jarvis.loop import Agent, Session  # noqa: E402
-from agent.jarvis.tools import REGISTRY  # noqa: E402
-from tests.test_jarvis import FakeLLM, env, run_agent, tools_msg, call, say, make_tools  # noqa: E402,F401
+from agent.chat import memory  # noqa: E402
+from agent.chat.loop import Agent, Session  # noqa: E402
+from agent.chat.tools import REGISTRY  # noqa: E402
+from tests.test_chat_agent import FakeLLM, env, run_agent, tools_msg, call, say, make_tools  # noqa: E402,F401
 
 
 def test_remember_and_recall(env):

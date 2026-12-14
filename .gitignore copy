@@ -1,6 +1,0 @@
-.venv/
-config.toml
-secrets/
-data/
-__pycache__/
-.vscode/private-folder-alias.json

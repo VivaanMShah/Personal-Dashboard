@@ -1,1 +1,46 @@
-.vscode/private-folder-alias.json
+# This repo may be public. Anything personal belongs in data/, secrets/ or config.toml, all ignored here.
+# Ignoring a file does not remove it from commits that already have it.
+
+# Settings and keys (config.example.toml is the tracked template)
+config.toml
+config.*.toml
+!config.example.toml
+secrets/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+*token*.json
+
+# Personal data: portfolio, chats, notes, tasks, email, history, snapshot, logs
+data/
+holdings*.json
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.jsonl
+*.ics
+*.bak
+* copy
+* copy.*
+
+# Per-machine tool state
+.cadence/
+.claude/settings.local.json
+.claude/worktrees/
+.idea/
+.vscode/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Page build output
+node_modules/
+.next/
+web-next/out/

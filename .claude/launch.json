@@ -1,6 +1,7 @@
 ﻿{
   "version": "0.0.1",
   "configurations": [
-    { "name": "dashboard", "runtimeExecutable": "py", "runtimeArgs": ["-3.13", "dash.py", "serve"], "port": 8787 }
+    { "name": "dashboard", "runtimeExecutable": ".venv/Scripts/python.exe", "runtimeArgs": ["dash.py", "serve"], "port": 8787 },
+    { "name": "web-dev", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "web-next", "run", "dev"], "port": 3000 }
   ]
 }

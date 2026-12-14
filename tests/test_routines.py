@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agent.jarvis import routines  # noqa: E402
+from agent.alerts import routines  # noqa: E402
 
 NOW = datetime(2026, 11, 25, 9, 35)  # a Wednesday
 CFG = {"alerts": {"due_hours": 24, "move_pct": 3, "calendar_minutes": 15}, "routines": routines.DEFAULT_ROUTINES}
@@ -121,3 +121,90 @@ def test_market_routine_refreshes_first():
     calls = []
     routines.tick(CFG, lambda: snap(), now=NOW, sender=Rec(), refresh_fn=lambda: calls.append(1))
     assert calls == [1]
+
+
+# ---- deadline reminders: 24h + 3h stages, exams, quiet hours ----
+RCFG = {"alerts": {"due_reminders": [24, 3], "exam_reminder_hours": 48, "quiet_hours": "23:30-07:30"}, "routines": [],
+        "server": {"port": 8787}}
+
+
+def test_reminder_stages_fire_once_each():
+    t = {"source": "carmen", "title": "Lab", "due": iso(NOW + timedelta(hours=26))}
+    r = Rec()
+    for hours_left in (26, 23, 20, 2.5, 2):  # nothing, 24h, (dedup), 3h, (dedup)
+        now = NOW + timedelta(hours=26 - hours_left)
+        routines.tick(RCFG, lambda: snap(tasks=[t]), now=now, sender=r)
+    assert [x[0] for x in r.got] == ["Due in 23h: Lab", "Due in 2h: Lab"]
+
+
+def test_late_task_gets_only_closest_stage():
+    t = {"source": "notion", "title": "Quick", "due": iso(NOW + timedelta(hours=2))}
+    al = routines.find_alerts(snap(tasks=[t]), NOW, RCFG)
+    assert len(al) == 1 and al[0]["stage"] == 3
+
+
+def test_exam_heads_up_two_days_out():
+    t = {"source": "carmen", "title": "Midterm", "kind": "exam", "due": iso(NOW + timedelta(hours=40))}
+    al = routines.find_alerts(snap(tasks=[t]), NOW, RCFG)
+    assert al[0]["title"].startswith("Exam in") and "reviewing" in al[0]["message"]
+
+
+def test_quiet_hours_hold_then_send():
+    night = datetime(2026, 11, 25, 23, 45)
+    t = {"source": "carmen", "title": "Early", "due": iso(night + timedelta(hours=10))}
+    r = Rec()
+    routines.tick(RCFG, lambda: snap(tasks=[t]), now=night, sender=r)
+    assert r.got == []
+    routines.tick(RCFG, lambda: snap(tasks=[t]), now=datetime(2026, 11, 26, 7, 31), sender=r)
+    assert len(r.got) == 1
+
+
+def test_quiet_window_math():
+    assert routines.quiet_now(RCFG, datetime(2026, 1, 1, 2, 0))
+    assert not routines.quiet_now(RCFG, datetime(2026, 1, 1, 12, 0))
+    assert not routines.quiet_now({"alerts": {"quiet_hours": ""}}, datetime(2026, 1, 1, 2, 0))
+
+
+def test_upcoming_reminders_and_legacy_config():
+    t = {"source": "carmen", "title": "HW", "due": iso(NOW + timedelta(hours=30))}
+    up = routines.upcoming_reminders(snap(tasks=[t]), NOW, RCFG, routines.load_state())
+    assert [u["stage"] for u in up] == [24, 3]
+    assert routines.reminder_stages({"alerts": {"due_hours": 12}}) == [12]
+
+
+def test_toast_xml_escapes_and_links():
+    x = routines.toast_xml("A & B", "line1\nline2", "http://127.0.0.1:8787/", "https://x.edu/?a=1&b=2")
+    assert "A &amp; B" in x and "Open task" in x and "a=1&amp;b=2" in x and x.count("<text>") == 3
+
+def test_hermes_chat_platform():
+    from agent.alerts.routines import hermes_chat
+    assert hermes_chat({}) == ""
+    assert hermes_chat({"hermes_chat": "Discord"}) == "discord"
+    assert hermes_chat({"telegram": True}) == "telegram"
+
+def test_discord_channel_routing():
+    from agent.alerts.routines import chat_target
+    assert chat_target("discord", "due", {}) == "discord:#tasks"
+    assert chat_target("discord", "breaking", {"alerts": {"channels": {"breaking": "#world"}}}) == "discord:#world"
+    assert chat_target("discord", "custom", {"alerts": {"channels": {"custom": ""}}}) == "discord"
+    assert chat_target("telegram", "due", {}) == "telegram"
+
+
+def test_chat_links_use_public_url():
+    from agent.alerts.routines import chat_links
+    cfg = {"server": {"public_url": "https://pc.example.ts.net/hermes/"}}
+    al = {"kind": "due", "url": "https://canvas.example/a/1", "task": {"source": "notion", "key": "k1", "title": "Essay"}}
+    s = chat_links(al, cfg)
+    assert "Mark done: <https://pc.example.ts.net/hermes/a/done?t=" in s and "127.0.0.1" not in s
+    assert "Open: <https://canvas.example/a/1>" in s
+    assert chat_links({"kind": "market"}, {}) == ""
+
+
+def test_done_link_ignores_previewers():
+    from types import SimpleNamespace
+    from agent.routes import tasks
+    bot = SimpleNamespace(headers={"user-agent": "Mozilla/5.0 (compatible; Discordbot/2.0)"})
+    r = tasks.link_done("bad", bot)
+    assert r.status_code == 200 and b"browser" in r.body
+    person = SimpleNamespace(headers={"user-agent": "Mozilla/5.0 (iPhone)"})
+    assert tasks.link_done("bad", person).status_code == 400

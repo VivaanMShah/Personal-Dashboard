@@ -1,6 +1,6 @@
-"""The agent part: Claude answers, proposes actions, and the server carries out the safe ones.
+"""Today's ask box and the Ideas card: the model answers or suggests, and the server carries out the safe actions.
 
-Claude replies with plain text, optionally followed by a line `ACTIONS:` and a JSON list.
+The model replies with plain text, optionally followed by a line `ACTIONS:` and a JSON list.
 Allowed actions (only these run; everything touches your own task list, nothing external):
   {"type": "add_task", "title": "...", "due": "2026-11-26T17:00" | null, "priority": 1|2}
   {"type": "complete_task", "id": 12}
@@ -12,6 +12,8 @@ from datetime import datetime
 
 from . import brief, store
 from .config import DATA
+from .llm import claude_cli
+from .llm.text import json_list
 
 SUGGEST_FILE = DATA / "suggestions.json"
 
@@ -27,16 +29,22 @@ ASK_SYSTEM = ("You are Vivaan's personal assistant living in his dashboard. You 
               "email, markets and news. Be short, warm and direct. Plain text, no markdown headers. "
               "Put a date on any market or news info.\n\n" + RULES)
 
-SUGGEST_PROMPT = """It is {now}. Look at Vivaan's dashboard and give 3 to 5 suggestions that would help him right now:
-organization tips, what to do next, things that are about to slip, tasks worth splitting up, or habits to improve.
-Return ONLY JSON: a list of objects {{"text": "one short sentence", "action": <one allowed action or null>}}.
-At least 3 suggestions MUST include an action he can accept with one click, usually an add_task that
+SUGGEST_PROMPT = """It is {now}. Look at Vivaan's dashboard and give 3 to 5 ideas that would help him right now:
+what to do next, things about to slip, work worth splitting up, a smarter order for the week, or a habit to improve.
+Return ONLY a JSON list. Each item:
+{{"title": "2 to 5 words", "text": "one short sentence with the why (name the task and the day/time)",
+  "kind": "next" | "plan" | "risk" | "habit" | "market", "action": <one allowed action or null>}}
+kind: next = do this now, plan = schedule or split work, risk = something about to slip, habit = a better routine,
+market = only if a market move matters to him.
+At least 3 items MUST include an action he can accept with one click, usually an add_task that
 creates a concrete step with a sensible due time before the real deadline (e.g. "Start EWA 10 draft", due tomorrow 4pm).
 
 {rules}
 
 DATA:
 {digest}"""
+
+KINDS = {"next", "plan", "risk", "habit", "market"}
 
 
 def _parse(text):
@@ -50,12 +58,30 @@ def _parse(text):
     return text[:m.start()].strip(), [a for a in acts if isinstance(a, dict)]
 
 
+def add_task(title, due=None, priority=2):
+    """New tasks go to Notion when it's connected (that's where Vivaan keeps them), else the local list.
+    Returns where it went: "notion" or "mine"."""
+    from .config import load
+    cfg = load()
+    n = cfg.get("notion", {})
+    if n.get("token") and n.get("database_id"):
+        from .sources import notion
+        notion.create(cfg, title, due, "High" if priority == 1 else None)
+        import threading
+        from . import refresh
+        threading.Thread(target=refresh.refresh_tasks, daemon=True).start()  # shows up on the page in ~2s
+        return "notion"
+    store.add_task(title, due, priority)
+    return "mine"
+
+
 def apply(action):
     """Run one allowed action. Returns a short human description."""
     t = action.get("type")
     if t == "add_task" and str(action.get("title", "")).strip():
-        tid = store.add_task(action["title"], action.get("due"), action.get("priority", 2))
-        return f"Added “{action['title']}”" + (f" (due {action['due'].replace('T', ' ')})" if action.get("due") else "")
+        where = add_task(action["title"], action.get("due"), action.get("priority", 2))
+        return (f"Added “{action['title']}”" + (" to Notion" if where == "notion" else "")
+                + (f" (due {action['due'].replace('T', ' ')})" if action.get("due") else ""))
     if t == "complete_task" and action.get("id"):
         store.set_done(int(action["id"]))
         return f"Completed task #{action['id']}"
@@ -70,8 +96,8 @@ def ask(question, snap, history, cfg):
     past = "\n".join(f"{m['role']}: {m['content']}" for m in history[-6:])
     prompt = (f"It is {now}.\n\nDASHBOARD DATA:\n{brief.digest(snap)}\n\n"
               f"CONVERSATION SO FAR:\n{past}\n\nuser: {question}")
-    model = cfg.get("claude", {}).get("model") or cfg.get("brief", {}).get("model", "haiku")
-    reply, actions = _parse(brief._run_claude(brief._claude_cmd(), model, prompt, system=ASK_SYSTEM))
+    from .llm import jobs
+    reply, actions = _parse(jobs.small(prompt, cfg, system=ASK_SYSTEM)[0])
     done = []
     for a in actions:
         try:
@@ -81,22 +107,88 @@ def ask(question, snap, history, cfg):
     return {"reply": reply, "done": done}
 
 
-def suggestions(snap, cfg, force=False):
-    """Cached; regenerated at most every 3 hours unless forced."""
+def _valid_action(a):
+    """Small local models sometimes invent actions: keep only well-formed allowed ones."""
+    if not isinstance(a, dict):
+        return None
+    t = a.get("type")
+    if t == "add_task" and str(a.get("title", "")).strip():
+        due = a.get("due")
+        if due and not re.match(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?", str(due)):
+            due = None
+        return {"type": "add_task", "title": str(a["title"]).strip()[:120], "due": due, "priority": 1 if a.get("priority") == 1 else 2}
+    if t in ("complete_task", "reschedule") and str(a.get("id", "")).isdigit():
+        if t == "reschedule" and not a.get("due"):
+            return None
+        return {**a, "id": int(a["id"])}
+    return None
+
+
+def _clean(items):
+    out = []
+    for i in items:
+        if not isinstance(i, dict) or not str(i.get("text", "")).strip():
+            continue
+        action = _valid_action(i.get("action"))
+        kind = i.get("kind") if i.get("kind") in KINDS else ("plan" if action else "next")
+        out.append({"title": str(i.get("title") or "").strip()[:60], "text": str(i["text"]).strip(),
+                    "kind": kind, "action": action})
+    return out[:5]
+
+
+def _local(cfg):
+    """(llm, model_info) when a local model is up, else None."""
+    from .llm import local
+    llm = local.client(cfg, timeout=180)
+    if not llm:
+        return None
+    try:
+        loaded = llm.model_info()
+    except Exception:
+        return None
+    return (llm, loaded[0]) if loaded else None
+
+
+def suggestions(snap, cfg, force=False, engine=None):
+    """Cached; regenerated at most every 3 hours unless forced.
+    engine: "local" (default: Basalt; Claude only if [ai] claude_fallback) or "claude" (tests / explicit calls only)."""
+    engine = engine or "local"
     try:
         cached = json.loads(SUGGEST_FILE.read_text(encoding="utf-8"))
         age = (datetime.now() - datetime.fromisoformat(cached["at"])).total_seconds() / 3600
-        if not force and age < 3:
+        by_claude = (cached.get("source") or {}).get("engine") == "claude"
+        if not force and age < 3 and not (by_claude and engine == "local"):  # old Claude ideas get redone locally
             return cached
     except Exception:
         cached = None
     prompt = SUGGEST_PROMPT.format(now=datetime.now().strftime("%a %b %d %Y, %I:%M %p"),
                                    rules=RULES, digest=brief.digest(snap))
-    model = cfg.get("brief", {}).get("model", "haiku")
-    raw = brief._run_claude(brief._claude_cmd(), model, prompt, system="Return only valid JSON.")
-    m = re.search(r"\[.*\]", raw, re.S)
-    items = json.loads(m.group(0)) if m else []
-    out = {"at": datetime.now().isoformat(timespec="seconds"),
-           "items": [i for i in items if isinstance(i, dict) and i.get("text")][:5]}
+    items, source, note = [], None, ""
+    if engine != "claude":
+        got = _local(cfg)
+        if got:
+            llm, info = got
+            try:
+                msg = llm.complete([{"role": "system", "content": "Return only a valid JSON list. No prose, no markdown."},
+                                    {"role": "user", "content": prompt}])
+                items = _clean(json_list(msg.get("content")))
+                source = {"engine": "local", "model": info["label"], "secs": llm.last_stats.get("secs")}
+            except Exception as e:
+                note = f"Local model failed ({str(e)[:80]})."
+        else:
+            note = "Local model is off."
+    from .llm import jobs
+    if not items and engine != "claude" and not jobs.fallback(cfg):
+        # local only: keep the last ideas up instead of spending a Claude call
+        return {**(cached or {"items": [], "source": None}), "note": note + " Showing the last ideas."}
+    if not items:
+        model = cfg.get("brief", {}).get("model", "haiku")
+        raw = claude_cli.run(claude_cli.find_exe(), model, prompt, system="Return only valid JSON.")
+        items = _clean(json_list(raw))
+        source = {"engine": "claude", "model": f"Claude {model.title()}"}
+    if not items and cached and cached.get("items"):
+        # a reply we couldn't read: keep showing the last good ideas rather than an empty card
+        return {**cached, "note": "Couldn't read new ideas, showing the earlier ones. Try ↻ again."}
+    out = {"at": datetime.now().isoformat(timespec="seconds"), "items": items, "source": source, "note": note}
     SUGGEST_FILE.write_text(json.dumps(out), encoding="utf-8")
     return out

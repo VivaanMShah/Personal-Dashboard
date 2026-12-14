@@ -3,8 +3,13 @@
 [server]
 host = "127.0.0.1"        # keep localhost; reach it from the laptop through an SSH tunnel
 port = 8787
-refresh_minutes = 60      # auto refresh interval
+refresh_minutes = 60      # full refresh (everything + the brief)
+news_refresh_seconds = 120  # headlines only
+breaking_refresh_seconds = 120 # Breaking tab: Reddit/news -> local model -> Google News check
+email_refresh_seconds = 120 # Gmail only: new mail + read/unread
+tasks_refresh_seconds = 90  # Carmen/Notion/Calendar only (cheap, no Claude)
 
+public_url = ""             # https URL the phone opens (e.g. your Tailscale serve URL + /hermes); used for links in Discord alerts
 [brief]
 enabled = true            # Claude writes a short daily brief from the collected data
 model = "haiku"           # cheapest model; "sonnet" if you want better writing
@@ -16,8 +21,9 @@ min_hours = 2             # at most one Claude call per 2h on auto refresh; `das
 credentials_file = "secrets/google_credentials.json"
 calendar_ids = ["primary"]
 calendar_days_ahead = 7
-gmail_query = "is:unread newer_than:3d -category:promotions -category:social"
-gmail_max = 15
+gmail_query = "in:inbox newer_than:3d -category:promotions -category:social"
+gmail_max = 25            # most emails shown (after filtering)
+gmail_scan = 50           # recent inbox emails checked (read and unread)
 
 [carmen]
 # Easiest: Carmen > Calendar > "Calendar Feed" link (.ics). No token needed.
@@ -25,7 +31,8 @@ ics_url = ""
 # Optional: Account > Settings > New Access Token. Gives the real to-do list.
 base_url = "https://osu.instructure.com"
 api_token = ""
-days_ahead = 10
+days_ahead = 21          # how far ahead to show assignments
+keep_past_hours = 48     # past-due items stay (asking "submitted?") this long
 
 [notion]
 token = ""                # internal integration secret (secret_... / ntn_...)
@@ -33,9 +40,13 @@ database_id = ""          # tasks database, shared with the integration
 title_prop = "Name"
 date_prop = "Due"
 status_prop = "Status"
+priority_prop = "Priority"   # select column (optional)
+type_prop = "Task Type"     # select column (optional)
+new_status = "Not started"  # status for tasks added from the dashboard
 done_values = ["Done", "Complete", "Completed"]
 
 [market]
+# Starting lists only. After the first run, edit lists on the page (Markets card > Edit); they live in data/market_lists.json.
 indices = ["^GSPC", "^IXIC", "^DJI", "^RUT", "^VIX", "^TNX", "DX-Y.NYB", "CL=F", "GC=F", "BTC-USD"]
 watchlist = ["NVDA", "INTC", "AAPL", "MSFT", "FITB"]
 
@@ -52,12 +63,30 @@ world_feeds = [
   "https://www.aljazeera.com/xml/rss/all.xml",
 ]
 
-[strata]
-# api_key = ""            # optional, sent as Authorization: Bearer
-url = ""                  # e.g. "http://127.0.0.1:1234" — filled in later
+[basalt]
+# Basalt (local Qwen 4 server). Used first whenever it's running; the Chat tab's Start button runs start_cmd.
+url = "http://127.0.0.1:8081"
+api_key = ""
+start_cmd = ''
+start_cwd = ''
+
+# Optional other local servers (leave out to use only Basalt):
+# [llamacpp]
+# # A llama.cpp `llama-server`. Tried after Basalt, before Strata.
+# # Leave url empty to auto-find it on a usual port (8080-8083, 8000, 5000, 1234).
+# url = ""
+# api_key = ""      # only if you start llama-server with --api-key
+# autodetect = true
+# # The Chat tab's Start button runs this when [basalt] has no start_cmd (log in data/llama.log)
+# start_cmd = ''
+
+# [strata]
+# # api_key = ""            # optional, sent as Authorization: Bearer
+# url = ""                  # e.g. "http://127.0.0.1:1234" — filled in later
 
 [jarvis]
-# Folders Jarvis may list/read without asking and write to with approval. Everything else is off limits.
+# The Chat tab's agent (agent/chat/). The section keeps the agent's old name.
+# Folders it may list/read without asking and write to with approval. Everything else is off limits.
 allowed_folders = ["~/Documents/Jarvis", "~/Desktop", "~/Downloads"]
 # Never touched, even if you approve. Checked after expanding ~, env vars, .. and junctions.
 blocked_paths = [
@@ -80,18 +109,24 @@ history_token_budget = 20000
 powershell_timeout = 30
 
 [jarvis.desktop]
-# Windows-MCP over stdio. Used only in the "operator" profile.
+# Windows-MCP over stdio. Used only in the Chat tab's Operator mode.
 command = ["uvx", "windows-mcp", "serve"]
 auto = ["Snapshot", "WaitFor", "Wait"]                       # reading UI state
 ask = ["App", "Click", "Type", "Scroll", "Move", "Shortcut", "MultiSelect", "MultiEdit", "Process"]
 # Everything else Windows-MCP offers (its PowerShell, FileSystem, Registry, Clipboard, Scrape...) is not exposed:
-# Jarvis has guarded versions of those, and registry edits are blocked.
+# the agent has guarded versions of those, and registry edits are blocked.
 
-# Phase 4: alerts go to a Windows toast + your phone via ntfy.sh (install the ntfy app, subscribe to the topic).
+# Alerts go to a Windows toast + your phone via ntfy.sh (install the ntfy app, subscribe to the topic).
 # Pick a long random topic name: anyone who knows it can read your alerts.
 [alerts]
 ntfy_topic = ""
-due_hours = 24
+hermes_chat = ""            # "discord" or "telegram": also send alerts through that Hermes bot (type /sethome in its fallback channel first)
+# Discord: each alert kind goes to its own channel in the bot's server (create them). Unlisted kinds / missing channels -> home channel.
+# channels = { routine = "brief", agent = "brief", due = "tasks", calendar = "tasks", market = "markets", stocks = "markets",
+#              ideas = "markets", risk = "markets", breaking = "news", custom = "alerts" }
+due_reminders = [24, 3]     # remind this many hours before each deadline
+exam_reminder_hours = 48   # extra heads-up for exams
+quiet_hours = "23:30-07:30"  # hold deadline/market alerts overnight ("" = never quiet)
 move_pct = 3
 calendar_minutes = 15
 toast = true
@@ -114,3 +149,49 @@ name = "market_close"
 at = "16:05"
 days = "mon-fri"
 kind = "market"
+
+[breaking]
+# Breaking tab on the News card + "breaking" alerts. Reddit needs a free "script" app (reddit.com/prefs/apps):
+# paste its id (under the app name) and secret here. Without them, Google News searches for your topics stand in.
+enabled = true
+reddit_client_id = ""
+reddit_client_secret = ""
+subreddits = ["wallstreetbets", "stocks", "news", "worldnews", "OSU"]
+# Google News sections read every round (TOP = front page). Mixed lane by lane so one round covers all of them.
+sections = ["TOP", "WORLD", "NATION", "TECHNOLOGY", "SCIENCE", "HEALTH", "BUSINESS", "SPORTS"]
+topics = ["markets", "Nvidia", "AI", "the Fed", "tariffs", "Ohio State"]   # extra searches, plus the stocks you hold
+min_upvotes = 20        # Reddit posts below this wait for the next round
+keep_at = 6             # final score (0-10) to show in the tab (model score + rules, see agent/breaking.py score())
+confirm_at = 7          # score that triggers a Google News check
+alert_at = 8            # confirmed + this score = alert (unconfirmed needs 9)
+max_alerts_per_hour = 4
+
+[invest]
+# Research desk (Markets tab), your own alerts and Hermes' scheduled notes. Paper tracking only: nothing trades.
+enabled = true
+# Extra names to spot a ticker in headlines (symbols and company names are matched already)
+# aliases = { INTR = ["Inter&Co"] }
+# Dates to show under "Coming up" (FOMC is fetched from the Fed; earnings/dividends from Yahoo)
+# macro = [{ date = "2026-12-10", title = "CPI (Nov)" }]
+# SEC asks every client for a contact: "Your Name you@example.com". Filings stay off until it's set.
+sec_user_agent = ""
+agent_jobs = true       # Hermes writes notes on its own (needs Basalt running):
+research_at = "02:30"   #   daily: research on your biggest mover (or the next holding in turn)
+review_at = "sun 18:00" #   weekly review
+earnings_jobs = true    #   preview the evening before a holding reports, recap the morning after
+
+[ai]
+# Brief, ideas, email check, the Today ask box and breaking-news scoring all run on your local model.
+# true = use Claude Haiku when the local model is off. false = skip and keep the last result (no Claude spend).
+claude_fallback = false
+
+[focus]
+# Focus sessions (Now card) can close these apps when you tick "Close distracting apps". Process names, no .exe. Not reopened after.
+close_apps = []   # e.g. ["steam", "EpicGamesLauncher", "Spotify"]
+
+[autopilot]
+# The dashboard acts on what changes instead of on a clock (agent/autopilot.py): deadline crunch by effort, unusual moves,
+# breaking news on your stocks, real emails (drafts replies, never sends), you coming back. Replaces the fixed routines,
+# the 2:30am research and the Sunday review. mode = "suggest" turns its actions into ideas you accept.
+enabled = true
+mode = "act"

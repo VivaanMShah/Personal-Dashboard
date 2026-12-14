@@ -1,7 +1,26 @@
 """Carmen (Canvas) assignments: API token if set, else the calendar .ics feed."""
+import re
 from datetime import date, datetime, timedelta, timezone
 
 import requests
+
+# Guess what kind of work an item is from its title (the .ics feed has no type).
+KINDS = [
+    ("exam", r"\b(exam|midterm|final)\b"), ("quiz", r"\bquiz"), ("lab", r"\blab\b|post ?lab|pre ?lab"),
+    ("project", r"\bproject|\bsdp\b|\bmilestone"), ("homework", r"\b(hw|homework|assignment|problem set|pset)\b"),
+    ("reading", r"\bread(ing)?\b|\bchapter\b"), ("discussion", r"\bdiscussion|\breply"),
+]
+
+
+def kind_of(title: str, plannable_type: str = "") -> str:
+    pt = (plannable_type or "").lower()
+    if pt in ("quiz", "discussion_topic"):
+        return "quiz" if pt == "quiz" else "discussion"
+    t = (title or "").lower()
+    for k, pat in KINDS:
+        if re.search(pat, t):
+            return k
+    return "assignment"
 
 
 def fetch(cfg):
@@ -14,8 +33,9 @@ def fetch(cfg):
 
 
 def _api(c):
-    start = datetime.now(timezone.utc)
-    end = start + timedelta(days=c.get("days_ahead", 10))
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(days=7)  # catch work that's past due but still missing
+    end = now + timedelta(days=c.get("days_ahead", 21))
     r = requests.get(
         f"{c['base_url'].rstrip('/')}/api/v1/planner/items",
         headers={"Authorization": f"Bearer {c['api_token']}"},
@@ -29,11 +49,18 @@ def _api(c):
         if isinstance(sub, dict) and (sub.get("submitted") or sub.get("excused")):
             continue
         p = it.get("plannable") or {}
+        due = p.get("due_at") or it.get("plannable_date")
+        missing = isinstance(sub, dict) and bool(sub.get("missing"))
+        if due and due < now.isoformat() and not missing:
+            continue  # past and not flagged missing: nothing to do
         out.append({
             "source": "carmen", "title": p.get("title", "?"),
             "course": it.get("context_name", ""),
-            "due": p.get("due_at") or it.get("plannable_date"),
+            "due": due,
             "url": c["base_url"].rstrip("/") + it.get("html_url", ""),
+            "kind": kind_of(p.get("title", ""), it.get("plannable_type", "")),
+            "points": p.get("points_possible"),
+            "missing": missing,
         })
     return sorted(out, key=lambda x: x["due"] or "")
 
@@ -45,7 +72,7 @@ def _ics(c):
     r.raise_for_status()
     cal = Calendar.from_ical(r.content)
     now = datetime.now(timezone.utc)
-    end = now + timedelta(days=c.get("days_ahead", 10))
+    end = now + timedelta(days=c.get("days_ahead", 21))
     out = []
     for ev in cal.walk("VEVENT"):
         dt = ev.get("DTSTART").dt
@@ -53,7 +80,8 @@ def _ics(c):
             dt = datetime(dt.year, dt.month, dt.day, 23, 59, tzinfo=timezone.utc)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        if not (now - timedelta(hours=6) <= dt <= end):
+        # keep just-passed deadlines for a while so the page can ask "did you hand it in?"
+        if not (now - timedelta(hours=c.get("keep_past_hours", 48)) <= dt <= end):
             continue
         summary = str(ev.get("SUMMARY", "?"))
         course = ""
@@ -61,6 +89,6 @@ def _ics(c):
             summary, course = summary[: summary.rfind("[")].strip(), summary[summary.rfind("[") + 1 : -1]
         out.append({
             "source": "carmen", "title": summary, "course": course,
-            "due": dt.isoformat(), "url": str(ev.get("URL", "")),
+            "due": dt.isoformat(), "url": str(ev.get("URL", "")), "kind": kind_of(summary),
         })
     return sorted(out, key=lambda x: x["due"])

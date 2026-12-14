@@ -1,10 +1,14 @@
 """Quotes from Yahoo Finance via yfinance (no API key)."""
 import logging
+import threading
 
 import pandas as pd
 import yfinance as yf
 
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+
+# yfinance keeps global state during a download; two at once can swap results. Everyone downloads through this.
+YF_LOCK = threading.Lock()
 
 NAMES = {
     "^GSPC": "S&P 500", "^IXIC": "Nasdaq", "^DJI": "Dow", "^RUT": "Russell 2000",
@@ -16,7 +20,8 @@ NAMES = {
 def fetch(symbols):
     if not symbols:
         return []
-    df = yf.download(symbols, period="5d", interval="1d", progress=False, auto_adjust=False, group_by="ticker", threads=True)
+    with YF_LOCK:
+        df = yf.download(symbols, period="5d", interval="1d", progress=False, auto_adjust=False, group_by="ticker", threads=True)
     out = []
     for s in symbols:
         try:

@@ -1,3 +1,4 @@
+"""Paths (ROOT, DATA, SECRETS) and config.toml: load() reads it fresh each call, set_value() edits one line."""
 import tomllib
 from pathlib import Path
 
@@ -9,6 +10,7 @@ SECRETS.mkdir(exist_ok=True)
 
 
 def load() -> dict:
+    """config.toml as a dict (config.example.toml until you make one). Cheap enough to call per request."""
     path = ROOT / "config.toml"
     if not path.exists():
         path = ROOT / "config.example.toml"
@@ -17,6 +19,7 @@ def load() -> dict:
 
 
 def resolve(p: str) -> Path:
+    """A config path, relative to the project folder unless absolute."""
     path = Path(p)
     return path if path.is_absolute() else ROOT / path
 

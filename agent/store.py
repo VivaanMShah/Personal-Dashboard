@@ -23,6 +23,40 @@ def _conn():
     return c
 
 
+def _dconn():
+    c = sqlite3.connect(DB)
+    c.row_factory = sqlite3.Row
+    c.execute("CREATE TABLE IF NOT EXISTS dismissed (key TEXT PRIMARY KEY, title TEXT, at TEXT)")
+    return c
+
+
+def task_key(t) -> str:
+    """Stable id for a Carmen/Notion/calendar item (they have no id we can rely on)."""
+    return f"{t.get('source', '')}|{t.get('title', '')}|{(t.get('due') or '')[:16]}"
+
+
+def dismiss(key, title=""):
+    """Mark an external item as handed in: it stops showing until you undo."""
+    with _dconn() as c:
+        c.execute("INSERT OR REPLACE INTO dismissed (key, title, at) VALUES (?, ?, ?)",
+                  (key, title, datetime.now().isoformat(timespec="seconds")))
+
+
+def undismiss(key):
+    with _dconn() as c:
+        c.execute("DELETE FROM dismissed WHERE key = ?", (key,))
+
+
+def dismissed_keys() -> set:
+    with _dconn() as c:
+        return {r["key"] for r in c.execute("SELECT key FROM dismissed")}
+
+
+def dismissed_today() -> int:
+    with _dconn() as c:
+        return c.execute("SELECT COUNT(*) FROM dismissed WHERE at >= ?", (datetime.now().date().isoformat(),)).fetchone()[0]
+
+
 def list_tasks(include_done=False):
     with _conn() as c:
         q = "SELECT * FROM tasks"

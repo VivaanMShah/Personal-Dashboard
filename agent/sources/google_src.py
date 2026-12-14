@@ -54,22 +54,58 @@ def calendar(cfg):
     return sorted(out, key=lambda x: x["due"] or "")
 
 
-def gmail(cfg):
+_meta = {}  # message id -> (headers, labels, snippet): a message's headers never change, so fetch each once
+
+
+def gmail(cfg, judge=None):
+    """Recent inbox mail from real people that's worth your attention (see agent/email_filter.py), read and unread.
+    Each item has "unread". Filtered ones are included with "hidden": "<reason>" so the page can list them.
+    Cheap to poll: two list calls, then metadata only for messages it hasn't seen yet."""
+    import re
+    from email.utils import parseaddr
+
     from googleapiclient.discovery import build
 
+    from .. import email_filter as ef
+
     g = cfg["google"]
+    q = re.sub(r"\bis:(un)?read\b", "", g["gmail_query"]).strip()
     svc = build("gmail", "v1", credentials=get_creds(cfg), cache_discovery=False)
-    res = svc.users().messages().list(userId="me", q=g["gmail_query"], maxResults=g.get("gmail_max", 15)).execute()
-    out = []
-    for m in res.get("messages", []):
-        msg = svc.users().messages().get(
-            userId="me", id=m["id"], format="metadata", metadataHeaders=["From", "Subject", "Date"]
-        ).execute()
-        h = {x["name"]: x["value"] for x in msg["payload"]["headers"]}
-        sender = h.get("From", "").split("<")[0].strip().strip('"')
-        out.append({
-            "source": "gmail", "title": h.get("Subject", "(no subject)"), "from": sender,
-            "snippet": msg.get("snippet", "")[:140],
-            "url": f"https://mail.google.com/mail/u/0/#inbox/{m['id']}",
-        })
-    return out
+    ids = [m["id"] for m in svc.users().messages().list(userId="me", q=q, maxResults=g.get("gmail_scan", 50)).execute().get("messages", [])]
+    unread = {m["id"] for m in svc.users().messages().list(userId="me", q=q + " is:unread", maxResults=g.get("gmail_scan", 50)).execute().get("messages", [])}
+    rules = ef.load_rules()
+    people, hidden = [], []
+    for mid in ids:
+        if mid not in _meta:
+            msg = svc.users().messages().get(
+                userId="me", id=mid, format="metadata",
+                metadataHeaders=["From", "Subject", "Date", "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"],
+            ).execute()
+            _meta[mid] = ({x["name"]: x["value"] for x in msg["payload"]["headers"]},
+                          [l for l in msg.get("labelIds", []) if l != "UNREAD"], msg.get("snippet", ""))
+        h, labels, snippet = _meta[mid]
+        name, addr = parseaddr(h.get("From", ""))
+        item = {
+            "source": "gmail", "id": mid, "title": h.get("Subject", "(no subject)"),
+            "from": (name or addr).strip().strip('"'), "from_email": addr.lower(),
+            "snippet": snippet[:300], "date": h.get("Date", ""), "unread": mid in unread,
+            "url": f"https://mail.google.com/mail/u/0/#inbox/{mid}",
+        }
+        why = ef.rule_check(h, labels, rules)
+        if why:
+            hidden.append({**item, "snippet": "", "hidden": why})
+        else:
+            people.append(item)
+    for k in [k for k in _meta if k not in ids]:  # forget mail that left the window
+        _meta.pop(k)
+    verdicts = ef.judge(people, cfg, judge) if people else {}
+    keep = []
+    for it in people:
+        v = verdicts.get(it["id"], {})
+        sure = ef.must_keep(it)
+        if v.get("relevant", True) or sure or ef._match(it["from_email"], rules["always"]):
+            why = v.get("why", "") if v.get("relevant", True) else sure or "you always show this sender"
+            keep.append({**it, "snippet": it["snippet"][:160], "why": why, "summary": v.get("summary", "")})
+        else:
+            hidden.append({**it, "snippet": "", "hidden": f"not relevant: {v.get('why') or 'generic'}"})
+    return keep[: g.get("gmail_max", 25)] + hidden
