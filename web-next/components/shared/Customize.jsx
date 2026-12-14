@@ -24,7 +24,7 @@ function Switch({ on, onChange, label }) {
 
 const SECTIONS = [["look", "Look"], ["page", "Page"], ["cards", "Cards"], ["change", "Change it"]];
 
-export default function Customize({ open, onClose }) {
+export default function Customize({ open, onClose, onSettings }) {
   const { prefs, update } = usePrefs();
   const [sec, setSec] = useState("look");
 
@@ -46,6 +46,7 @@ export default function Customize({ open, onClose }) {
         <div className="cz-head">
           <b>Customize</b>
           <span className="sp" />
+          <button className="btn sm" onClick={onSettings}>Settings</button>
           <button className="btn sm" onClick={onClose}>Done</button>
         </div>
         <div className="cz-nav"><Seg value={sec} onChange={setSec} options={SECTIONS} /></div>

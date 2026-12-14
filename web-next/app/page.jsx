@@ -6,6 +6,7 @@ import ChatTab from "@/components/chat/ChatTab";
 import Customize from "@/components/shared/Customize";
 import Brain from "@/components/shared/Brain";
 import Power from "@/components/shared/Power";
+import Settings from "@/components/settings/Settings";
 import MarketsPage from "@/components/markets/MarketsPage";
 import { PrefsProvider, TABS as ALL_TABS, usePrefs } from "@/components/shared/prefs";
 // Markets keeps the key "heatmap" so old #heatmap?t=NVDA links keep working
@@ -83,7 +84,7 @@ function App() {
     const sync = () => {
       let saved = window.location.hash.slice(1).split("?")[0]; // "#heatmap?t=NVDA" -> heatmap
       if (saved === "jarvis") saved = "chat"; // Jarvis moved into Chat
-      setTab(ALL_TABS.some(([k]) => k === saved) ? saved : (t) => t || prefs.startTab);
+      setTab(saved === "settings" || ALL_TABS.some(([k]) => k === saved) ? saved : (t) => t || prefs.startTab);
     };
     sync();
     window.addEventListener("hashchange", sync);
@@ -118,8 +119,9 @@ function App() {
         <ChatTab />
       </div>
       {tab === "log" && <Log />}
+      {tab === "settings" && <Settings onCustomize={() => setCust(true)} />}
       <div className="bottom">{tabs("")}</div>
-      <Customize open={cust} onClose={() => setCust(false)} />
+      <Customize open={cust} onClose={() => setCust(false)} onSettings={() => { setCust(false); go("settings"); }} />
       <Brain open={brain} onClose={() => setBrain(false)} />
     </div>
   );
