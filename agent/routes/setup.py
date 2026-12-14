@@ -1,35 +1,55 @@
-"""Connect sources from the page: Carmen and Notion settings, Google sign-in."""
+"""The Settings page: change config.toml (fields in agent/settings.py), test a connection, sign in to Google."""
 import json
 import threading
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
-from .. import background
+from .. import background, settings
 from ..config import SECRETS, load, resolve, set_value
 
 router = APIRouter()
 
-# the only config.toml values the page may change
-SETTABLE = {
-    ("carmen", "ics_url"), ("carmen", "api_token"),
-    ("notion", "token"), ("notion", "database_id"),
-}
+
+def own_page(x_dash: str | None = Header(None), sec_fetch_site: str | None = Header(None)):
+    """Only this dashboard's own pages (or a script sending X-Dash) may change settings, not another website you have open."""
+    if x_dash != "1" and sec_fetch_site != "same-origin":
+        raise HTTPException(403, "Open this from the dashboard")
 
 
 class SettingIn(BaseModel):
     section: str
     key: str
-    value: str
+    value: str | bool | int | float | list[str]
 
 
-@router.post("/api/settings")
-def settings(s: SettingIn):
-    if (s.section, s.key) not in SETTABLE:
-        raise HTTPException(400, "not editable here")
-    set_value(s.section, s.key, s.value.strip())
+class ChangesIn(BaseModel):
+    changes: list[SettingIn]
+
+
+@router.get("/api/settings")
+def get_settings():
+    """Every field on the Settings page. Secrets come back as set / not set, never the value."""
+    return {"groups": settings.view(load())}
+
+
+@router.post("/api/settings", dependencies=[Depends(own_page)])
+def save_settings(body: ChangesIn | SettingIn):
+    """{changes: [{section, key, value}]}, or a single one (the classic page)."""
+    try:
+        settings.save([c.model_dump() for c in (body.changes if isinstance(body, ChangesIn) else [body])])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     background.refresh_in_background()
-    return {"ok": True}
+    return {"ok": True, "groups": settings.view(load())}
+
+
+@router.post("/api/settings/test/{what}", dependencies=[Depends(own_page)])
+def test_connection(what: str):
+    try:
+        return settings.test(what, load())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.get("/api/setup")
@@ -46,7 +66,7 @@ def setup():
     }
 
 
-@router.post("/api/connect/google/credentials")
+@router.post("/api/connect/google/credentials", dependencies=[Depends(own_page)])
 def google_credentials(body: dict):
     if "installed" not in body and "web" not in body:
         raise HTTPException(400, "That isn't a Google OAuth client file")
@@ -55,7 +75,7 @@ def google_credentials(body: dict):
     return {"ok": True}
 
 
-@router.post("/api/connect/google")
+@router.post("/api/connect/google", dependencies=[Depends(own_page)])
 def google_connect():
     """Opens Google's sign-in in your browser; finishes in the background."""
     from ..sources import google_src
