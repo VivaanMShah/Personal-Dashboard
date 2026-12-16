@@ -10,7 +10,15 @@ import os
 import subprocess
 import threading
 
-from ..chat.tools.base import kill_tree
+
+
+def kill_tree(p):
+    """Kill a process and everything it started."""
+    if p.poll() is None:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        else:
+            p.kill()
 
 
 class ACPError(Exception):

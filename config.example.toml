@@ -84,38 +84,6 @@ start_cwd = ''
 # # api_key = ""            # optional, sent as Authorization: Bearer
 # url = ""                  # e.g. "http://127.0.0.1:1234" — filled in later
 
-[jarvis]
-# The Chat tab's agent (agent/chat/). The section keeps the agent's old name.
-# Folders it may list/read without asking and write to with approval. Everything else is off limits.
-allowed_folders = ["~/Documents/Jarvis", "~/Desktop", "~/Downloads"]
-# Never touched, even if you approve. Checked after expanding ~, env vars, .. and junctions.
-blocked_paths = [
-  "~/.ssh", "secrets",
-  "~/AppData/Local/Google/Chrome/User Data", "~/AppData/Local/Microsoft/Edge/User Data",
-  "~/AppData/Roaming/Mozilla/Firefox/Profiles", "~/AppData/Local/BraveSoftware",
-  "~/AppData/Roaming/Bitwarden", "~/AppData/Local/1Password", "~/AppData/Roaming/KeePass", "~/AppData/Roaming/KeePassXC",
-]
-# Regexes (case-insensitive) that block a PowerShell command outright.
-blocked_commands = [
-  '\bformat(\.com)?\s+[a-z]:', '\bdiskpart\b', '\breg(\.exe)?\s+(add|delete|import|load)',
-  '\bHK(LM|CU|CR|U|CC):', 'Registry::', '(Set|New|Remove)-ItemProperty',
-  'Set-MpPreference', 'Add-MpPreference', 'Disable-?(Windows)?(Defender|Firewall)',
-  'netsh\s+(adv)?firewall', 'Set-NetFirewallProfile', 'Invoke-Expression', '\biex\b',
-  'DownloadString', 'bcdedit', 'cipher\s+/w', 'vssadmin\s+delete',
-]
-max_steps = 12
-tool_output_chars = 4000
-history_token_budget = 20000
-powershell_timeout = 30
-
-[jarvis.desktop]
-# Windows-MCP over stdio. Used only in the Chat tab's Operator mode.
-command = ["uvx", "windows-mcp", "serve"]
-auto = ["Snapshot", "WaitFor", "Wait"]                       # reading UI state
-ask = ["App", "Click", "Type", "Scroll", "Move", "Shortcut", "MultiSelect", "MultiEdit", "Process"]
-# Everything else Windows-MCP offers (its PowerShell, FileSystem, Registry, Clipboard, Scrape...) is not exposed:
-# the agent has guarded versions of those, and registry edits are blocked.
-
 # Alerts go to a Windows toast + your phone via ntfy.sh (install the ntfy app, subscribe to the topic).
 # Pick a long random topic name: anyone who knows it can read your alerts.
 [alerts]

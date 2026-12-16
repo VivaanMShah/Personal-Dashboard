@@ -314,8 +314,9 @@ def test_opencode_asks_before_edits_and_commands():
 
 # ---- dashboard MCP server ----
 def test_mcp_server_lists_and_calls():
-    tools = mcp_server._tools()
-    assert set(tools) <= set(mcp_server.EXPOSED) and "get_tasks" in tools and "add_task" in tools
+    tools = mcp_server.offered()
+    assert "get_tasks" in tools and "add_task" in tools and "search_dashboard" in tools
+    assert "propose_dashboard_change" not in tools  # admin bot only
     assert not {"run_command", "write_file", "read_file"} & set(tools)
     init = mcp_server.handle({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, tools)
     assert init["result"]["serverInfo"]["name"] == "dashboard"
@@ -326,6 +327,11 @@ def test_mcp_server_lists_and_calls():
     assert out["result"]["isError"] is False and out["result"]["content"][0]["text"]
     assert mcp_server.handle({"id": 4, "method": "tools/call", "params": {"name": "nope"}}, tools)["error"]
     assert mcp_server.handle({"method": "notifications/initialized"}, tools) is None
+
+
+def test_mcp_admin_gets_dashboard_changes(monkeypatch):
+    monkeypatch.setenv("DASH_MCP_ROLE", "admin")
+    assert "propose_dashboard_change" in mcp_server.offered()
 
 
 # ---- routes ----

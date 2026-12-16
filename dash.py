@@ -5,7 +5,6 @@
   dash tasks                 list your open tasks
   dash done <id>             check one off
   dash brief                 print the latest brief in the terminal
-  dash chat stop|log         stop the Chat agent / show its last 20 tool calls (`dash jarvis` still works)
   dash auth google           one-time Google login (run on the PC, not over SSH)
   dash agent on|off|status [model|bot|all] [--url URL] [--force]
                              turn the local model and Hermes bots on/off. Works from another computer on your
@@ -136,7 +135,6 @@ def main():
     sub.add_parser("tasks")
     d = sub.add_parser("done"); d.add_argument("id", type=int)
     sub.add_parser("brief")
-    ch = sub.add_parser("chat", aliases=["jarvis"]); ch.add_argument("action", choices=["stop", "log"])
     au = sub.add_parser("auth"); au.add_argument("service", choices=["google"])
     at = sub.add_parser("autostart"); at.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
     args = p.parse_args()
@@ -169,12 +167,6 @@ def main():
         snap = refresh.read() or {}
         b = snap.get("brief") or {}
         print(f"[{b.get('at')}]\n{b.get('text') or 'no brief yet'}")
-    elif args.cmd in ("chat", "jarvis"):
-        if args.action == "stop":
-            print("stopped", _post("/api/chat/stop").get("stopped"), "session(s)")
-        else:
-            for line in (config.DATA / "jarvis_log.jsonl").read_text(encoding="utf-8").splitlines()[-20:]:
-                e = json.loads(line); print(e["ts"], e.get("decision"), e.get("by", ""), e["tool"], json.dumps(e.get("args"))[:80])
     elif args.cmd == "autostart":
         autostart(args.action)
     elif args.cmd == "auth":

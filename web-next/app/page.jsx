@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import Today from "@/components/today/Today";
-import Log from "@/components/log/Log";
 import ChatTab from "@/components/chat/ChatTab";
 import Customize from "@/components/shared/Customize";
 import Brain from "@/components/shared/Brain";
@@ -16,7 +15,6 @@ const ICON = {
   today: <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3" /><path d="M8 3v4M16 3v4M4 10h16" /></svg>,
   heatmap: <svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2" /></svg>,
   chat: <svg viewBox="0 0 24 24"><path d="M5 18l-1 3 4-2h9a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v8a3 3 0 0 0 1 2.2" /></svg>,
-  log: <svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h0M4 12h0M4 18h0" /></svg>,
 };
 
 /** Greeting + date + live clock. Ticks on its own so the rest of the page doesn't re-render every second. */
@@ -82,8 +80,7 @@ function App() {
 
   useEffect(() => {
     const sync = () => {
-      let saved = window.location.hash.slice(1).split("?")[0]; // "#heatmap?t=NVDA" -> heatmap
-      if (saved === "jarvis") saved = "chat"; // Jarvis moved into Chat
+      const saved = window.location.hash.slice(1).split("?")[0]; // "#heatmap?t=NVDA" -> heatmap
       setTab(saved === "settings" || ALL_TABS.some(([k]) => k === saved) ? saved : (t) => t || prefs.startTab);
     };
     sync();
@@ -118,7 +115,6 @@ function App() {
       <div style={{ display: tab === "chat" ? "block" : "none" }}>
         <ChatTab />
       </div>
-      {tab === "log" && <Log />}
       {tab === "settings" && <Settings onCustomize={() => setCust(true)} />}
       <div className="bottom">{tabs("")}</div>
       <Customize open={cust} onClose={() => setCust(false)} onSettings={() => { setCust(false); go("settings"); }} />

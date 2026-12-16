@@ -34,7 +34,7 @@ export const ACCENTS = {
 export const STYLES = [["clean", "Clean"], ["bold", "Bold"], ["mono", "Mono"]];
 export const FONTS = [["auto", "Style default"], ["inter", "Inter"], ["grotesk", "Grotesk"], ["mono", "Mono"], ["serif", "Serif"]];
 export const RADII = [["sharp", "Sharp"], ["soft", "Soft"], ["round", "Round"]];
-export const TABS = [["today", "Today"], ["heatmap", "Markets"], ["chat", "Chat"], ["log", "Log"]];
+export const TABS = [["today", "Today"], ["heatmap", "Markets"], ["chat", "Chat"]];
 export const MKT = { heatmap: "Heatmap", studio: "Research studio", portfolio: "Portfolio + lists", desk: "Feeds (news, events, moves, filings, ideas)", thesis: "Options thesis", signals: "Signal lab", journal: "Decision journal" };
 
 // Today is a grid of widgets, 6 columns wide. w = columns (2-6), h = rows (56px each).
