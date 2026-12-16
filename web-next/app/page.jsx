@@ -6,7 +6,7 @@ import Customize from "@/components/shared/Customize";
 import Brain from "@/components/shared/Brain";
 import Power from "@/components/shared/Power";
 import Settings from "@/components/settings/Settings";
-import MarketsPage from "@/components/markets/MarketsPage";
+import Markets from "@/components/markets/Markets";
 import { PrefsProvider, TABS as ALL_TABS, usePrefs } from "@/components/shared/prefs";
 // Markets keeps the key "heatmap" so old #heatmap?t=NVDA links keep working
 
@@ -110,7 +110,7 @@ function App() {
     <div className="shell" data-tab={tab || ""}>
       <Header tabs={tabs("desk")} onCustomize={() => setCust(true)} onSearch={() => setBrain(true)} />
       {tab === "today" && <Today />}
-      {tab === "heatmap" && <MarketsPage />}
+      {tab === "heatmap" && <Markets />}
       {/* Chat stays mounted too, so a reply keeps streaming while you look elsewhere */}
       <div style={{ display: tab === "chat" ? "block" : "none" }}>
         <ChatTab />

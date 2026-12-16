@@ -8,9 +8,20 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, stream } from "../shared/api";
 import Markdown from "../shared/Markdown";
 import { usePrefs } from "../shared/prefs";
-import { clean, KEY, localChats, merge, newChat } from "./chats";
 import { blocks, Copy, Editor, textOf, Think, ToolCard, ToolGroup, UserText } from "./Message";
 import ModelStats, { k } from "./ModelStats";
+
+// Chats are saved as files on the PC (data/chats/, via /api/chats); this browser keeps a copy in localStorage.
+const KEY = "dash-chats";
+const newChat = () => ({ id: Date.now().toString(36), title: "New chat", messages: [], ctx: 0, at: Date.now() });
+const localChats = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+const clean = (c) => ({ ...c, messages: c.messages.map(({ live, ...m }) => m) });
+// server files + this browser's copy, by id; whichever was changed last wins
+const merge = (server, local) => {
+  const by = new Map(server.map((c) => [c.id, c]));
+  for (const c of local) if (!by.has(c.id) || (c.at || 0) > (by.get(c.id).at || 0)) by.set(c.id, c);
+  return [...by.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
+};
 
 const MODES = [
   ["chat", "Chat", "Quick answers, your dashboard data, web search"],

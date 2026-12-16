@@ -2,8 +2,7 @@
 // Widget board: a 6-column grid you can rearrange. Edit → drag a widget onto another to move it,
 // drag the corner to resize, ✕ to hide, + to bring one back. Layout is saved with the rest of the prefs.
 import { useEffect, useRef, useState } from "react";
-import JumpBar from "../shared/JumpBar";
-import Peek from "../shared/Peek";
+import { JumpBar, Peek } from "../shared/ui";
 import { CARDS, COLS, DEFAULTS, usePrefs } from "../shared/prefs";
 
 const ROW = 56; // px per row unit

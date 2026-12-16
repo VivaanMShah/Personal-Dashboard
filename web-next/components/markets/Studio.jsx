@@ -6,7 +6,7 @@
 // Data: /api/research/context, /api/research/brief (SSE), /api/heatmap/history, /api/jobs (agent/research.py). Not advice.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, stream } from "../shared/api";
-import { startJob, waitNote } from "../shared/jobs";
+import { startJob, waitNote } from "../shared/api";
 import Markdown from "../shared/Markdown";
 import PriceChart, { RANGES } from "../heatmap/PriceChart";
 

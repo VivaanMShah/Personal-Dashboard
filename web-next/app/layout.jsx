@@ -1,10 +1,5 @@
 import "./globals.css";
-import "@/components/heatmap/heatmap.css";
-import "@/components/today/today.css";
-import "./assistant.css";
-import "./brutal.css";
-import "./v2.css";
-import "./refine.css";
+import "./theme.css";
 
 export const metadata = {
   title: "Dashboard",

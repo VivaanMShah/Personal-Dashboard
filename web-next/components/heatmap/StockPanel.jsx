@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, fmtDate } from "../shared/api";
 import { usePrefs } from "../shared/prefs";
 import PriceChart, { RANGES } from "./PriceChart";
-import { HM_DEFAULTS, fmtNum, fmtPct, fmtVol } from "./format";
+import { HM_DEFAULTS, fmtNum, fmtPct, fmtVol } from "./lib";
 
 let catalogCache = null;
 const loadCatalog = () => (catalogCache ||= api("/api/heatmap/indicators").catch((e) => { catalogCache = null; throw e; }));

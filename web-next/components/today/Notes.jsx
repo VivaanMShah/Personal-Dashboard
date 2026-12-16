@@ -3,9 +3,9 @@
 // or when asked here (study plan, weekly review, research). Data: /api/notes, jobs via /api/jobs.
 import { useEffect, useState } from "react";
 import { api } from "../shared/api";
-import { ago, startJob } from "../shared/jobs";
+import { ago, startJob } from "../shared/api";
 import Markdown from "../shared/Markdown";
-import { usePhone } from "../shared/Peek";
+import { usePhone } from "../shared/ui";
 
 const KIND = { research: "Research", earnings_preview: "Earnings preview", earnings_recap: "Earnings recap", weekly: "Weekly review", ideas: "Ideas", plan: "Week plan", draft: "Reply draft" };
 

@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fmtDate } from "../shared/api";
 import { usePrefs } from "../shared/prefs";
-import { layoutGroups } from "./treemap";
 import StockPanel from "./StockPanel";
-import Spark from "./Spark";
-import { HM_DEFAULTS, fmtNum, fmtPct, fmtVol } from "./format";
+import { Spark } from "./PriceChart";
+import { HM_DEFAULTS, fmtNum, fmtPct, fmtVol, layoutGroups } from "./lib";
 
 // colour metric -> [label, tile field, % change at full colour]
 const METRICS = { "1d": ["Day", "change_pct", 3], "5d": ["Week", "chg_5d", 6], "1m": ["Month", "chg_1m", 12] };

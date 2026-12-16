@@ -3,9 +3,9 @@
 // the portfolio check and paper trade ideas (research lives in Studio.jsx). Data: /api/invest/* (agent/routes/invest.py).
 import { useEffect, useState } from "react";
 import { api } from "../shared/api";
-import { ago } from "../shared/jobs";
+import { ago } from "../shared/api";
 import TradeIdeas from "./TradeIdeas";
-import Peek from "../shared/Peek";
+import { Peek } from "../shared/ui";
 
 const day = (d) => new Date(d + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 const until = (d) => {

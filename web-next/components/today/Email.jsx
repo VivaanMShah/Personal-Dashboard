@@ -2,7 +2,7 @@
 // Email card: mail from real people (inbox / filtered), with always/never-show rules per sender. Data: snapshot.email.
 import { useEffect, useState } from "react";
 import { api } from "../shared/api";
-import { startJob, waitNote } from "../shared/jobs";
+import { startJob, waitNote } from "../shared/api";
 import Markdown from "../shared/Markdown";
 
 // "@news.bloomberg.com" -> "@bloomberg.com" (rules match subdomains too)

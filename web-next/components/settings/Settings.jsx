@@ -3,7 +3,6 @@
 // Saved secrets are never sent to the page, so a secret box is always empty and only says whether one is set.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../shared/api";
-import "./settings.css";
 
 const id = (f) => `${f.section}.${f.key}`;
 const shown = (f) => (f.kind === "list" ? (f.value || []).join(", ") : f.value ?? "");

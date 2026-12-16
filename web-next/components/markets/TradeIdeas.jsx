@@ -3,7 +3,7 @@
 // Data: /api/invest/ideas (agent/invest/ideas.py). "Ask Hermes" queues an ideas job; its ideas arrive via add_trade_idea.
 import { useEffect, useState } from "react";
 import { api } from "../shared/api";
-import { startJob } from "../shared/jobs";
+import { startJob } from "../shared/api";
 
 const pct = (v) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
 const EMPTY = { symbol: "", direction: "long", thesis: "", entry: "", entry_rule: "above", stop: "", target: "", review: "" };
