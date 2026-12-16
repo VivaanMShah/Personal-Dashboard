@@ -53,7 +53,11 @@ export default function Board({ render, order }) {
         return out;
       });
     };
-    const up = () => { setDrag(null); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    const up = () => {
+      setDrag(null);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
@@ -64,7 +68,10 @@ export default function Board({ render, order }) {
     e.stopPropagation();
     const colStep = (grid.current.clientWidth - GAP * (COLS - 1)) / COLS + GAP;
     const rowStep = ROW + GAP;
-    const x0 = e.clientX, y0 = e.clientY, w0 = w.w, h0 = w.h;
+    const x0 = e.clientX,
+      y0 = e.clientY,
+      w0 = w.w,
+      h0 = w.h;
     const move = (ev) => {
       const nw = Math.min(COLS, Math.max(2, Math.round(w0 + (ev.clientX - x0) / colStep)));
       const nh = Math.min(18, Math.max(3, Math.round(h0 + (ev.clientY - y0) / rowStep)));
@@ -73,7 +80,10 @@ export default function Board({ render, order }) {
         setWidgets((ws) => ws.map((x) => (x.id === w.id ? { ...x, w: nw, h: nh } : x)));
       }
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
@@ -86,22 +96,48 @@ export default function Board({ render, order }) {
       <div className={`bd-bar ${edit ? "on" : ""}`}>
         {edit && (
           <>
-            {hidden.map((w) => <button key={w.id} className="btn sm" onClick={() => show(w.id)}>+ {CARDS[w.id]}</button>)}
+            {hidden.map((w) => (
+              <button key={w.id} className="btn sm" onClick={() => show(w.id)}>
+                + {CARDS[w.id]}
+              </button>
+            ))}
             <span className="sp" />
-            <button className="btn sm" onClick={() => update({ widgets: DEFAULTS.widgets, hidden: [] })}>Reset</button>
+            <button className="btn sm" onClick={() => update({ widgets: DEFAULTS.widgets, hidden: [] })}>
+              Reset
+            </button>
           </>
         )}
-        <button className={`btn sm ${edit ? "acc" : ""}`} onClick={() => setEdit((v) => !v)}>{edit ? "Done" : "Edit layout"}</button>
+        <button className={`btn sm ${edit ? "acc" : ""}`} onClick={() => setEdit((v) => !v)}>
+          {edit ? "Done" : "Edit layout"}
+        </button>
       </div>
       <JumpBar items={shown.map((w) => [CARDS[w.id], `[data-wid="${w.id}"]`])} />
-      <div ref={grid} className={`board ${edit ? "editing" : ""} ${auto ? "auto" : ""}`} style={{ "--row": `${ROW}px`, "--gap": `${GAP}px` }}>
+      <div
+        ref={grid}
+        className={`board ${edit ? "editing" : ""} ${auto ? "auto" : ""}`}
+        style={{ "--row": `${ROW}px`, "--gap": `${GAP}px` }}
+      >
         {shown.map((w) => (
-          <div key={w.id} data-wid={w.id} className={`wg ${drag === w.id ? "dragging" : ""}`}
-            style={{ gridColumn: `span ${w.w}`, gridRow: `span ${w.h}` }} onPointerDown={(e) => startMove(e, w.id)}>
-            {edit || w.id === "now" ? render(w.id) : <Peek max={w.id === "agent" || w.id === "notes" ? 520 : 420}>{render(w.id)}</Peek>}
+          <div
+            key={w.id}
+            data-wid={w.id}
+            className={`wg ${drag === w.id ? "dragging" : ""}`}
+            style={{ gridColumn: `span ${w.w}`, gridRow: `span ${w.h}` }}
+            onPointerDown={(e) => startMove(e, w.id)}
+          >
+            {edit || w.id === "now" ? (
+              render(w.id)
+            ) : (
+              <Peek max={w.id === "agent" || w.id === "notes" ? 520 : 420}>{render(w.id)}</Peek>
+            )}
             {edit && (
               <>
-                <div className="bd-tag"><span>⠿ {CARDS[w.id]}</span><button onClick={() => hide(w.id)} title="Hide">✕</button></div>
+                <div className="bd-tag">
+                  <span>⠿ {CARDS[w.id]}</span>
+                  <button onClick={() => hide(w.id)} title="Hide">
+                    ✕
+                  </button>
+                </div>
                 <div className="bd-grip" onPointerDown={(e) => startResize(e, w)} title="Resize" />
               </>
             )}

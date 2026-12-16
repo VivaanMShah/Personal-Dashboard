@@ -1,18 +1,16 @@
-"""Pull every source in parallel, write data/snapshot.json. No LLM calls here.
-"""
+"""Pull every source in parallel, write data/snapshot.json. No LLM calls here."""
 
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from . import brief, markets
-from . import tasks as task_store
-from .config import DATA, load
-from . import sources
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from . import loops
 
+from . import brief, loops, markets, sources
+from . import tasks as task_store
+from .config import DATA, load
 
 # ---- Pull every source in parallel, write data/snapshot.json. No LLM calls here.
 SNAP = DATA / "snapshot.json"
@@ -66,7 +64,9 @@ def run(force_brief=False, with_brief=True):
 
         mine = [{**t, "source": "mine"} for t in task_store.list_tasks()]
         hidden = task_store.dismissed_keys()  # items you marked as submitted
-        auto = [t for t in res["carmen"][0] + res["notion"][0] + res["calendar"][0] if task_store.task_key(t) not in hidden]
+        auto = [
+            t for t in res["carmen"][0] + res["notion"][0] + res["calendar"][0] if task_store.task_key(t) not in hidden
+        ]
         tasks = by_due(mine + auto)
 
         snap = {
@@ -95,7 +95,11 @@ def run(force_brief=False, with_brief=True):
 def refresh_tasks():
     """Quick pass for deadlines only (Carmen, Notion, Google Calendar), every ~90s. No news/markets, no Claude."""
     cfg = load()
-    jobs = {"carmen": (sources.fetch_carmen, cfg), "notion": (sources.fetch_notion, cfg), "calendar": (sources.calendar, cfg)}
+    jobs = {
+        "carmen": (sources.fetch_carmen, cfg),
+        "notion": (sources.fetch_notion, cfg),
+        "calendar": (sources.calendar, cfg),
+    }
     with ThreadPoolExecutor(len(jobs)) as ex:
         futs = {k: ex.submit(_safe, fn, *args) for k, (fn, *args) in jobs.items()}
         res = {k: f.result() for k, f in futs.items()}
@@ -107,7 +111,9 @@ def refresh_tasks():
             return None
         hidden = task_store.dismissed_keys()
         mine = [{**t, "source": "mine"} for t in task_store.list_tasks()]
-        auto = [t for t in res["carmen"][0] + res["notion"][0] + res["calendar"][0] if task_store.task_key(t) not in hidden]
+        auto = [
+            t for t in res["carmen"][0] + res["notion"][0] + res["calendar"][0] if task_store.task_key(t) not in hidden
+        ]
         errors = snap.setdefault("errors", {})
         for k in jobs:
             errors.pop(k, None)
@@ -184,8 +190,11 @@ def refresh_news():
 def refresh_email():
     """Gmail only, every couple of minutes: new mail and read/unread state. The relevance check is cached per message."""
     items, err = _safe(sources.gmail, load())
-    out = {} if err else {"email": [m for m in items if not m.get("hidden")],
-                          "email_hidden": [m for m in items if m.get("hidden")]}
+    out = (
+        {}
+        if err
+        else {"email": [m for m in items if not m.get("hidden")], "email_hidden": [m for m in items if m.get("hidden")]}
+    )
     return _patch(out, {"gmail": err}, "email_updated")
 
 
@@ -201,6 +210,7 @@ def live_snapshot():
     """The snapshot as the page sees it: your own tasks merged in live (so adds/checks show without a refresh),
     dismissed items hidden, email sender rules applied, and today's finished items."""
     from . import email_filter
+
     snap = read() or {"tasks": [], "errors": {}, "updated": None}
     mine = [{**t, "source": "mine"} for t in task_store.list_tasks()]
     hidden = task_store.dismissed_keys()
@@ -251,6 +261,7 @@ class EmailRuleIn(BaseModel):
 def email_rule(body: EmailRuleIn):
     """Always show / never show mail from a sender (data/email_rules.json)."""
     from . import email_filter
+
     if body.kind not in ("always", "never", "clear"):
         raise HTTPException(400, "kind must be always, never or clear")
     try:
@@ -263,6 +274,7 @@ def email_rule(body: EmailRuleIn):
 def breaking_get():
     """Breaking news: posts the local model rated, with Google News confirmation."""
     from . import breaking
+
     return breaking.get()
 
 

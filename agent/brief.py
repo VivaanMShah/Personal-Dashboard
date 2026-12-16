@@ -5,6 +5,7 @@ Cheap by design:
 - Skipped if nothing changed since the last brief (hash check), during quiet hours, and if the
   last brief is under `min_hours` old. When the local model is off, the last brief stays up.
 """
+
 import hashlib
 import json
 from datetime import datetime
@@ -50,11 +51,11 @@ def digest(snap):
     L = ["# tasks"]
     for t in snap["tasks"][:25]:
         extra = t.get("course") or ""
-        tag = f"mine #{t['id']}" if t['source'] == 'mine' else t['source']
+        tag = f"mine #{t['id']}" if t["source"] == "mine" else t["source"]
         L.append(f"- [{tag}] {t['title']} | due {_fmt_due(t.get('due')) or 'none'} {extra}".rstrip())
     L.append("# email")
     for e in snap["email"][:15]:
-        L.append(f"- {e.get('from','')}: {e['title']} — {e.get('snippet','')[:80]}")
+        L.append(f"- {e.get('from', '')}: {e['title']} — {e.get('snippet', '')[:80]}")
     L.append("# market (daily % change)")
     L.append(", ".join(f"{q['name']} {q['change_pct']:+.2f}%" for q in snap["market"]))
     L.append("# market headlines")
@@ -96,6 +97,7 @@ def maybe_brief(snap, cfg, force=False):
                 return {**prev, "skipped": f"last brief {age:.1f}h ago"}
 
     from . import llm
+
     try:  # your local model writes it; when it's off the last brief stays up
         text, by = llm.small(PROMPT.format(now=now.strftime("%a %b %d %Y, %I:%M %p"), digest=d), cfg)
     except llm.LocalOff:
@@ -103,4 +105,3 @@ def maybe_brief(snap, cfg, force=False):
     state = {"text": text, "at": now.isoformat(timespec="seconds"), "hash": h, "digest_chars": len(d), "by": by}
     STATE.write_text(json.dumps(state))
     return {"text": text, "at": state["at"], "by": by, "skipped": None}
-

@@ -1,4 +1,5 @@
 """Heatmap backend with fake Yahoo data (no network)."""
+
 import sys
 from pathlib import Path
 
@@ -14,7 +15,9 @@ from agent import heatmap, indicators  # noqa: E402
 def frame(n=300, start=100.0, step=0.5, volume=1_000_000):
     idx = pd.bdate_range(end="2026-12-02", periods=n)
     close = start + np.arange(n) * step + np.sin(np.arange(n) / 5) * 3
-    return pd.DataFrame({"Open": close - 1, "High": close + 2, "Low": close - 2, "Close": close, "Volume": volume}, index=idx)
+    return pd.DataFrame(
+        {"Open": close - 1, "High": close + 2, "Low": close - 2, "Close": close, "Volume": volume}, index=idx
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -32,6 +35,7 @@ def offline(monkeypatch, tmp_path):
             return frame()
         parts = {s: frame(25, volume=0 if s.startswith("^") else 2_000_000) for s in symbols}
         return pd.concat(parts, axis=1)
+
     monkeypatch.setattr(heatmap.yf, "download", download)
 
 
@@ -40,7 +44,7 @@ def test_tiles_have_changes_lists_and_weights():
     by = {t["symbol"]: t for t in d["tiles"]}
     assert set(by) == {"^GSPC", "NVDA", "AMD"}
     assert by["NVDA"]["lists"] == ["Tech"] and by["^GSPC"]["sector"] == "Macro"
-    assert by["^GSPC"]["weight"] is None          # no volume -> page sizes it at the median
+    assert by["^GSPC"]["weight"] is None  # no volume -> page sizes it at the median
     assert by["NVDA"]["weight"] > 0
     assert by["NVDA"]["change_pct"] is not None and by["NVDA"]["chg_5d"] is not None
     assert len(by["NVDA"]["spark"]) == 25

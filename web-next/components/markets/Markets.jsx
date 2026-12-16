@@ -14,18 +14,31 @@ import Studio from "./Studio";
 import { JumpBar, Peek } from "../shared/ui";
 import { usePrefs } from "../shared/prefs";
 
-const JUMP = [["Heatmap", ".hm"], ["Research", ".studio"], ["Portfolio", ".pf"], ["Journal", ".jr"], ["Options", ".th"],
-  ["Signals", ".sg"], ["Feeds", ".rdesk"], ["Ideas", ".ti"]];
+const JUMP = [
+  ["Heatmap", ".hm"],
+  ["Research", ".studio"],
+  ["Portfolio", ".pf"],
+  ["Journal", ".jr"],
+  ["Options", ".th"],
+  ["Signals", ".sg"],
+  ["Feeds", ".rdesk"],
+  ["Ideas", ".ti"],
+];
 
 export default function Markets() {
   const { prefs } = usePrefs();
   const show = (k) => !prefs.mktHidden.includes(k);
   const [S, setS] = useState(null);
   const [uni, setUni] = useState([]);
-  const load = () => api("/api/snapshot").then(setS).catch(() => {});
+  const load = () =>
+    api("/api/snapshot")
+      .then(setS)
+      .catch(() => {});
   useEffect(() => {
     load();
-    api("/api/invest/status").then((d) => setUni(d.universe || [])).catch(() => {});
+    api("/api/invest/status")
+      .then((d) => setUni(d.universe || []))
+      .catch(() => {});
     const t = setInterval(load, 60000);
     return () => clearInterval(t);
   }, []);
@@ -37,15 +50,37 @@ export default function Markets() {
       {show("studio") && <Studio universe={uni} />}
       {show("portfolio") && (
         <div className="mkt-top">
-          <Peek max={520}><Holdings /></Peek>
-          <Peek>{S ? <Lists S={S} reload={load} /> : <section className="card"><div className="skel" style={{ height: 220 }} /></section>}</Peek>
+          <Peek max={520}>
+            <Holdings />
+          </Peek>
+          <Peek>
+            {S ? (
+              <Lists S={S} reload={load} />
+            ) : (
+              <section className="card">
+                <div className="skel" style={{ height: 220 }} />
+              </section>
+            )}
+          </Peek>
         </div>
       )}
-      {show("journal") && <Peek><Journal /></Peek>}
+      {show("journal") && (
+        <Peek>
+          <Journal />
+        </Peek>
+      )}
       {(show("thesis") || show("signals")) && (
         <div className="mkt-lab">
-          {show("thesis") && <Peek><Thesis /></Peek>}
-          {show("signals") && <Peek><Signals /></Peek>}
+          {show("thesis") && (
+            <Peek>
+              <Thesis />
+            </Peek>
+          )}
+          {show("signals") && (
+            <Peek>
+              <Signals />
+            </Peek>
+          )}
         </div>
       )}
       {show("desk") && <Desk />}

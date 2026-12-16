@@ -32,8 +32,14 @@ function srcColor(name) {
 function Source({ n, now }) {
   return (
     <span className="hl-src">
-      <i style={{ background: srcColor(n.source) }} />{n.source}
-      {n.published && <><span className="dot">·</span>{ago(n.published, now)}</>}
+      <i style={{ background: srcColor(n.source) }} />
+      {n.source}
+      {n.published && (
+        <>
+          <span className="dot">·</span>
+          {ago(n.published, now)}
+        </>
+      )}
     </span>
   );
 }
@@ -58,24 +64,50 @@ function Column({ items, title, icon, max, read, markRead, now }) {
     <div className="hl-col">
       {!lead && <div className="empty">No headlines yet.</div>}
       {lead && (
-        <a className={`hl-lead ${read.has(lead.url) ? "read" : ""} ${lead.image ? "" : "noimg"}`} href={lead.url} target="_blank" rel="noreferrer"
-          onClick={() => markRead(lead.url)}>
-          {lead.image && <div className="hl-img"><Img src={lead.image} /></div>}
+        <a
+          className={`hl-lead ${read.has(lead.url) ? "read" : ""} ${lead.image ? "" : "noimg"}`}
+          href={lead.url}
+          target="_blank"
+          rel="noreferrer"
+          onClick={() => markRead(lead.url)}
+        >
+          {lead.image && (
+            <div className="hl-img">
+              <Img src={lead.image} />
+            </div>
+          )}
           <div className="hl-lead-t">
-            <b>{fresh(lead) && !read.has(lead.url) && <span className="hl-dot" />}{lead.title}</b>
+            <b>
+              {fresh(lead) && !read.has(lead.url) && <span className="hl-dot" />}
+              {lead.title}
+            </b>
             <Source n={lead} now={now} />
           </div>
         </a>
       )}
       <div className="hl-list">
         {shown.map((n) => (
-          <a key={n.url || n.title} className={`hl-item ${read.has(n.url) ? "read" : ""}`} href={n.url} target="_blank" rel="noreferrer"
-            onClick={() => markRead(n.url)} title={n.summary || n.title}>
+          <a
+            key={n.url || n.title}
+            className={`hl-item ${read.has(n.url) ? "read" : ""}`}
+            href={n.url}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => markRead(n.url)}
+            title={n.summary || n.title}
+          >
             <div className="hl-item-t">
-              <span className="hl-title">{fresh(n) && !read.has(n.url) && <span className="hl-dot" />}{n.title}</span>
+              <span className="hl-title">
+                {fresh(n) && !read.has(n.url) && <span className="hl-dot" />}
+                {n.title}
+              </span>
               <Source n={n} now={now} />
             </div>
-            {n.image && <div className="hl-thumb"><Img src={n.image} /></div>}
+            {n.image && (
+              <div className="hl-thumb">
+                <Img src={n.image} />
+              </div>
+            )}
           </a>
         ))}
       </div>
@@ -89,7 +121,10 @@ function Column({ items, title, icon, max, read, markRead, now }) {
 }
 
 // "model 7 · confirmed +1 · you hold it +1"
-const breakdown = (parts) => Object.entries(parts || {}).map(([k, v]) => (k === "model" ? `model ${v}` : `${k} ${v > 0 ? "+" : ""}${v}`)).join(" · ");
+const breakdown = (parts) =>
+  Object.entries(parts || {})
+    .map(([k, v]) => (k === "model" ? `model ${v}` : `${k} ${v > 0 ? "+" : ""}${v}`))
+    .join(" · ");
 
 // Breaking: news stories your local model rated (same story from many outlets = one row), checked against Google News.
 // Polled by the server every 2 min. Score = model + rules; hover the number for the breakdown.
@@ -97,7 +132,11 @@ function Breaking({ now }) {
   const [d, setD] = useState(null);
   const [more, setMore] = useState(false);
   useEffect(() => {
-    const load = () => fetch(rel("/api/breaking")).then((r) => r.json()).then(setD).catch(() => {});
+    const load = () =>
+      fetch(rel("/api/breaking"))
+        .then((r) => r.json())
+        .then(setD)
+        .catch(() => {});
     load();
     const t = setInterval(load, 30000);
     return () => clearInterval(t);
@@ -108,31 +147,63 @@ function Breaking({ now }) {
   return (
     <div className="hl-col bk">
       <div className="bk-meta">
-        {d.source === "reddit" ? "Reddit" : "News search (add Reddit keys in config.toml)"} · checked {d.checked ? ago(d.checked, now) : "—"}
+        {d.source === "reddit" ? "Reddit" : "News search (add Reddit keys in config.toml)"} · checked{" "}
+        {d.checked ? ago(d.checked, now) : "—"}
       </div>
       {!items.length && <div className="empty">Nothing big yet. The model checks every 2 minutes.</div>}
       {shown.map((it) => {
         const src = it.confirmed?.[0];
         return (
-          <a key={it.id} className={`bk-it s${Math.min(10, it.score)}`} href={src?.url || it.link || it.permalink} target="_blank" rel="noreferrer"
-            title={`${it.why}${it.confirmed?.length ? "" : " (not confirmed by news outlets)"}`}>
-            <span className="bk-score" title={it.parts ? `${it.score} = ${breakdown(it.parts)}` : ""}>{it.score}</span>
+          <a
+            key={it.id}
+            className={`bk-it s${Math.min(10, it.score)}`}
+            href={src?.url || it.link || it.permalink}
+            target="_blank"
+            rel="noreferrer"
+            title={`${it.why}${it.confirmed?.length ? "" : " (not confirmed by news outlets)"}`}
+          >
+            <span className="bk-score" title={it.parts ? `${it.score} = ${breakdown(it.parts)}` : ""}>
+              {it.score}
+            </span>
             <span className="bk-body">
-              <span className="bk-title">{it.alerted && "🔔 "}{it.title}</span>
+              <span className="bk-title">
+                {it.alerted && "🔔 "}
+                {it.title}
+              </span>
               <span className="hl-src">
-                {it.cat && it.cat !== "other" && <><span className="bk-cat">{it.cat}</span><span className="dot">·</span></>}
+                {it.cat && it.cat !== "other" && (
+                  <>
+                    <span className="bk-cat">{it.cat}</span>
+                    <span className="dot">·</span>
+                  </>
+                )}
                 {it.source === "reddit" ? `r/${it.sub} · ${it.ups} ups` : it.sub}
-                {it.outlets?.length > 1 && <span className="bk-n" title={it.outlets.join(", ")}> +{it.outlets.length - 1} more</span>}
-                <span className="dot">·</span>{ago(it.found, now)}
+                {it.outlets?.length > 1 && (
+                  <span className="bk-n" title={it.outlets.join(", ")}>
+                    {" "}
+                    +{it.outlets.length - 1} more
+                  </span>
+                )}
+                <span className="dot">·</span>
+                {ago(it.found, now)}
                 <span className="dot">·</span>
                 {src ? <span className="bk-ok">✓ {src.source}</span> : <span className="bk-un">unconfirmed</span>}
               </span>
-              {it.why && <span className="bk-why">{it.why}{it.parts && <span className="bk-parts"> · {breakdown(it.parts)}</span>}</span>}
+              {it.why && (
+                <span className="bk-why">
+                  {it.why}
+                  {it.parts && <span className="bk-parts"> · {breakdown(it.parts)}</span>}
+                </span>
+              )}
             </span>
           </a>
         );
       })}
-      {items.length > 8 && <button className="hl-more" onClick={() => setMore(!more)}>{more ? "Less" : "More"}</button>}
+      {items.length > 8 && (
+        <button className="hl-more" onClick={() => setMore(!more)}>
+          {more ? "Less" : "More"}
+        </button>
+      )}
     </div>
   );
 }
@@ -143,15 +214,20 @@ export default function Headlines({ S }) {
   const [mobileCol, setMobileCol] = useState("news_market");
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    try { setRead(new Set(JSON.parse(localStorage.getItem(READ_KEY) || "[]"))); } catch {}
+    try {
+      setRead(new Set(JSON.parse(localStorage.getItem(READ_KEY) || "[]")));
+    } catch {}
     const t = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(t);
   }, []);
-  const markRead = (url) => setRead((r) => {
-    const n = new Set(r).add(url);
-    try { localStorage.setItem(READ_KEY, JSON.stringify([...n].slice(-300))); } catch {}
-    return n;
-  });
+  const markRead = (url) =>
+    setRead((r) => {
+      const n = new Set(r).add(url);
+      try {
+        localStorage.setItem(READ_KEY, JSON.stringify([...n].slice(-300)));
+      } catch {}
+      return n;
+    });
 
   return (
     <section className="card hl">
@@ -159,15 +235,30 @@ export default function Headlines({ S }) {
         <span className="ic">◎</span>News
         <span className="r">
           <div className="seg hl-switch">
-            {COLS.map(([k, l]) => <button key={k} className={mobileCol === k ? "on" : ""} onClick={() => setMobileCol(k)}>{l}</button>)}
+            {COLS.map(([k, l]) => (
+              <button key={k} className={mobileCol === k ? "on" : ""} onClick={() => setMobileCol(k)}>
+                {l}
+              </button>
+            ))}
           </div>
         </span>
       </h2>
       <div className="hl-cols one">
         {COLS.map(([k, l, ic]) => (
           <div key={k} className={`hl-wrap ${mobileCol === k ? "on" : ""}`}>
-            {k === "breaking" ? (mobileCol === k && <Breaking now={now} />)
-              : <Column items={S[k] || []} title={l} icon={ic} max={prefs.newsCount || 10} read={read} markRead={markRead} now={now} />}
+            {k === "breaking" ? (
+              mobileCol === k && <Breaking now={now} />
+            ) : (
+              <Column
+                items={S[k] || []}
+                title={l}
+                icon={ic}
+                max={prefs.newsCount || 10}
+                read={read}
+                markRead={markRead}
+                now={now}
+              />
+            )}
           </div>
         ))}
       </div>

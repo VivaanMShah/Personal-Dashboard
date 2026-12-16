@@ -1,33 +1,31 @@
 """Everything that talks to a language model.
 
-    local.py       which local model to use (Basalt; llama.cpp / Strata only if their config sections exist)
-    client.py      LocalLLM: OpenAI-style streaming chat client with tool calls
-    jobs.py        small() - one door for the small background jobs (brief, ideas, email check, ...)
-    claude_cli.py  run() - the `claude -p` call, used only when Claude fallback is on or a tool asks for it
-    process.py     Start/Stop the local model server from the page
-    stats.py       a page-friendly digest of Basalt's /metrics + /v1/status
-    text.py        helpers for reading model replies (first JSON list in a reply)
+local.py       which local model to use (Basalt; llama.cpp / Strata only if their config sections exist)
+client.py      LocalLLM: OpenAI-style streaming chat client with tool calls
+jobs.py        small() - one door for the small background jobs (brief, ideas, email check, ...)
+claude_cli.py  run() - the `claude -p` call, used only when Claude fallback is on or a tool asks for it
+process.py     Start/Stop the local model server from the page
+stats.py       a page-friendly digest of Basalt's /metrics + /v1/status
+text.py        helpers for reading model replies (first JSON list in a reply)
 """
 
-import time
-import requests
+import ctypes
 import json
-import re
 import os
+import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
-from .config import DATA
-import ctypes
-from .config import ROOT
+
+import requests
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from .config import load
 
+from .config import DATA, ROOT, load
 
 # ---- Everything that talks to a language model.
-
 
 
 # ---- Which local model to talk to. Every local-model call in the dashboard goes through find().
@@ -38,8 +36,9 @@ _cache = {"at": 0.0, "val": None, "key": None}
 def _models(url, key=None, timeout=1.5):
     """[(id, owned_by)] of loaded models, or None if nothing answers there."""
     try:
-        r = requests.get(f"{url.rstrip('/')}/v1/models", timeout=timeout,
-                         headers={"Authorization": f"Bearer {key}"} if key else {})
+        r = requests.get(
+            f"{url.rstrip('/')}/v1/models", timeout=timeout, headers={"Authorization": f"Bearer {key}"} if key else {}
+        )
         if not r.ok:
             return None
         out = []
@@ -62,15 +61,27 @@ def find(cfg, fresh=False):
     if ba.get("url"):
         ms = _models(ba["url"], ba.get("api_key"))
         if ms:
-            val = {"kind": "basalt", "url": ba["url"], "api_key": ba.get("api_key", ""), "model": ms[0][0], "label": ms[0][0]}
+            val = {
+                "kind": "basalt",
+                "url": ba["url"],
+                "api_key": ba.get("api_key", ""),
+                "model": ms[0][0],
+                "label": ms[0][0],
+            }
     if not val and lc.get("url"):
         ms = _models(lc["url"], lc.get("api_key"))
         if ms:
-            val = {"kind": "llamacpp", "url": lc["url"], "api_key": lc.get("api_key", ""), "model": lc.get("model") or None,
-                   "label": ms[0][0]}
+            val = {
+                "kind": "llamacpp",
+                "url": lc["url"],
+                "api_key": lc.get("api_key", ""),
+                "model": lc.get("model") or None,
+                "label": ms[0][0],
+            }
     if not val and lc and lc.get("autodetect", True):
         # all ports at once: Windows takes ~2s to refuse a closed localhost port, so one by one is slow
         from concurrent.futures import ThreadPoolExecutor
+
         skip = {(st.get("url") or "").rstrip("/"), (ba.get("url") or "").rstrip("/")}
         urls = [u for u in (f"http://127.0.0.1:{p}" for p in PORTS) if u not in skip]
         with ThreadPoolExecutor(max_workers=max(1, len(urls))) as ex:
@@ -83,8 +94,13 @@ def find(cfg, fresh=False):
     if not val and st.get("url"):
         ms = _models(st["url"], st.get("api_key"), timeout=3)
         if ms:
-            val = {"kind": "strata", "url": st["url"], "api_key": st.get("api_key", ""), "model": st.get("model") or None,
-                   "label": ms[0][0]}
+            val = {
+                "kind": "strata",
+                "url": st["url"],
+                "api_key": st.get("api_key", ""),
+                "model": st.get("model") or None,
+                "label": ms[0][0],
+            }
     _cache.update(at=time.time(), val=val, key=key)
     return val
 
@@ -105,7 +121,7 @@ class LLMError(RuntimeError):
 def _friendly(r) -> str:
     """Turn a model server error response into something worth showing."""
     try:
-        msg = (r.json().get("error") or {})
+        msg = r.json().get("error") or {}
         msg = msg.get("message") if isinstance(msg, dict) else msg
     except Exception:
         msg = r.text[:200]
@@ -133,7 +149,7 @@ class _ThinkSplitter:
             if i >= 0:
                 if i:
                     out.append(("think" if self.inside else "text", self.buf[:i]))
-                self.buf, self.inside = self.buf[i + len(tag):], not self.inside
+                self.buf, self.inside = self.buf[i + len(tag) :], not self.inside
                 continue
             # keep a possible partial tag at the end for the next chunk
             keep = next((k for k in range(min(len(tag) - 1, len(self.buf)), 0, -1) if tag.startswith(self.buf[-k:])), 0)
@@ -174,8 +190,13 @@ class LocalLLM:
             state = (m.get("status") or {}).get("value", "loaded")
             if state not in ("loaded", "ready", None):
                 continue
-            out.append({"id": m["id"], "label": meta.get("label") or m["id"],
-                        "n_ctx": meta.get("n_ctx") or m.get("context_length")})
+            out.append(
+                {
+                    "id": m["id"],
+                    "label": meta.get("label") or m["id"],
+                    "n_ctx": meta.get("n_ctx") or m.get("context_length"),
+                }
+            )
         return out
 
     def models(self):
@@ -189,8 +210,13 @@ class LocalLLM:
             body["tools"] = tools
         t0 = time.time()
         try:
-            r = requests.post(f"{self.url}/v1/chat/completions", json=body, stream=True, headers=self.headers,
-                              timeout=(10, self.timeout))
+            r = requests.post(
+                f"{self.url}/v1/chat/completions",
+                json=body,
+                stream=True,
+                headers=self.headers,
+                timeout=(10, self.timeout),
+            )
         except requests.RequestException as e:
             raise LLMError(f"The local model isn't reachable at {self.url}. Is it running?") from e
         if not r.ok:
@@ -250,16 +276,24 @@ class LocalLLM:
         tps = (timings or {}).get("predicted_per_second") or out_tokens / gen_secs
         self.last_stats = {
             "model": served or self.model,
-            "ttft": round(first or total, 2), "secs": round(total, 2),
-            "tokens": int(out_tokens), "prompt_tokens": (usage or {}).get("prompt_tokens") or (timings or {}).get("prompt_n"),
-            "tps": round(float(tps), 1), "estimated": not (usage or timings),
+            "ttft": round(first or total, 2),
+            "secs": round(total, 2),
+            "tokens": int(out_tokens),
+            "prompt_tokens": (usage or {}).get("prompt_tokens") or (timings or {}).get("prompt_n"),
+            "tps": round(float(tps), 1),
+            "estimated": not (usage or timings),
         }
 
         msg = {"role": "assistant", "content": "".join(content).strip() or None}
         if calls:
-            msg["tool_calls"] = [{"id": c["id"] or f"call_{i}", "type": "function",
-                                  "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
-                                 for i, c in sorted(calls.items())]
+            msg["tool_calls"] = [
+                {
+                    "id": c["id"] or f"call_{i}",
+                    "type": "function",
+                    "function": {"name": c["name"], "arguments": c["args"] or "{}"},
+                }
+                for i, c in sorted(calls.items())
+            ]
         return msg
 
     def complete(self, messages, tools=None):
@@ -303,8 +337,11 @@ def find_exe():
 
 def _claude_env():
     """Drop session vars inherited from a parent Claude app so the CLI uses its own login."""
-    return {k: v for k, v in os.environ.items()
-            if not (k.startswith("CLAUDE_CODE_") or k in ("CLAUDECODE", "ANTHROPIC_BASE_URL", "CLAUDE_PID"))}
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if not (k.startswith("CLAUDE_CODE_") or k in ("CLAUDECODE", "ANTHROPIC_BASE_URL", "CLAUDE_PID"))
+    }
 
 
 def run(exe, model, prompt, system=DEFAULT_SYSTEM):
@@ -313,8 +350,16 @@ def run(exe, model, prompt, system=DEFAULT_SYSTEM):
     plain = [exe, "-p", "--model", model, "--output-format", "text"]
     last_err = ""
     for cmd in (lean, plain):
-        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
-                           timeout=180, cwd=str(DATA), env=_claude_env())
+        r = subprocess.run(
+            cmd,
+            input=prompt,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=180,
+            cwd=str(DATA),
+            env=_claude_env(),
+        )
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
         last_err = (r.stderr or r.stdout).strip()[:300]
@@ -417,10 +462,17 @@ def status(cfg):
         state = "crashed"
     else:
         state = "stopped"
-    return {"state": state, "can_start": bool(name), "starts": name, "ours": bool(pid), "pid": pid,
-            "engine": found and found["kind"], "model": found and found["label"],
-            "percent": _load_pct(cfg) if state == "loading" else None,
-            "log": _tail(1)[0][:200] if state in ("loading", "crashed") and _tail() else ""}
+    return {
+        "state": state,
+        "can_start": bool(name),
+        "starts": name,
+        "ours": bool(pid),
+        "pid": pid,
+        "engine": found and found["kind"],
+        "model": found and found["label"],
+        "percent": _load_pct(cfg) if state == "loading" else None,
+        "log": _tail(1)[0][:200] if state in ("loading", "crashed") and _tail() else "",
+    }
 
 
 def _model_env():
@@ -431,8 +483,11 @@ def _model_env():
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONUSERBASE", None)  # set by the Store Python the .venv is built on; hides your user packages
     root = str(ROOT).lower()
-    parts = [x for x in env.get("PATH", "").split(os.pathsep)
-             if x and not x.lower().startswith(root) and not (venv and x.lower().startswith(venv.lower()))]
+    parts = [
+        x
+        for x in env.get("PATH", "").split(os.pathsep)
+        if x and not x.lower().startswith(root) and not (venv and x.lower().startswith(venv.lower()))
+    ]
     env["PATH"] = os.pathsep.join(parts)
     return env
 
@@ -449,11 +504,25 @@ def start(cfg):
     log = open(LOG, "w", encoding="utf-8")
     flags = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     try:  # break out of the scheduler's job so restarting the dashboard doesn't kill the model
-        p = subprocess.Popen(cmd, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             env=_model_env(), creationflags=flags | 0x01000000)  # CREATE_BREAKAWAY_FROM_JOB
+        p = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            env=_model_env(),
+            creationflags=flags | 0x01000000,
+        )  # CREATE_BREAKAWAY_FROM_JOB
     except OSError:
-        p = subprocess.Popen(cmd, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             env=_model_env(), creationflags=flags)
+        p = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            env=_model_env(),
+            creationflags=flags,
+        )
     PID.write_text(f"{name}:{p.pid}")
     _cache["at"] = 0
     return {**status(cfg), "state": "loading"}
@@ -472,8 +541,9 @@ def stop(cfg):
 def get_json(url, path, key, timeout=2):
     """GET url+path as JSON, or None if it fails."""
     try:
-        r = requests.get(f"{url.rstrip('/')}{path}", timeout=timeout,
-                         headers={"Authorization": f"Bearer {key}"} if key else {})
+        r = requests.get(
+            f"{url.rstrip('/')}{path}", timeout=timeout, headers={"Authorization": f"Bearer {key}"} if key else {}
+        )
         return r.json() if r.ok else None
     except Exception:
         return None
@@ -501,26 +571,53 @@ def basalt_stats(url, key):
     gpu, ram = machine.get("gpu") or {}, machine.get("ram") or {}
     prompt, reused = tot.get("prompt") or 0, tot.get("reused") or 0
     return {
-        "engine": "basalt", "model": eng.get("model") or st.get("model"),
-        "state": live.get("state") or "idle", "phase": live.get("phase"),
+        "engine": "basalt",
+        "model": eng.get("model") or st.get("model"),
+        "state": live.get("state") or "idle",
+        "phase": live.get("phase"),
         "load_pct": (live.get("load") or {}).get("percent") if live.get("load") else None,
         "max_context": eng.get("max_context") or (st.get("context") or {}).get("native"),
-        "live": {"tok_s": live.get("tok_s"), "generated": live.get("generated"), "prompt_tokens": live.get("prompt_tokens"),
-                 "elapsed_s": live.get("elapsed_s"), "queued": live.get("queued")},
-        "last": {"decode_tok_s": last.get("decode_tok_s"), "ttft_s": last.get("ttft_s"),
-                 "prefill_tok_s": num(read / (last["prompt_ms"] / 1000)) if last.get("prompt_ms") and read > 0 else None,
-                 "output_tokens": last.get("output_tokens"), "prompt_tokens": last.get("prompt_tokens"),
-                 "reused": last.get("reused"),
-                 "draft_accept": num(100 * last["drafts_accepted"] / last["drafts_offered"], 0)
-                 if last.get("drafts_offered") else None} if last else None,
+        "live": {
+            "tok_s": live.get("tok_s"),
+            "generated": live.get("generated"),
+            "prompt_tokens": live.get("prompt_tokens"),
+            "elapsed_s": live.get("elapsed_s"),
+            "queued": live.get("queued"),
+        },
+        "last": {
+            "decode_tok_s": last.get("decode_tok_s"),
+            "ttft_s": last.get("ttft_s"),
+            "prefill_tok_s": num(read / (last["prompt_ms"] / 1000)) if last.get("prompt_ms") and read > 0 else None,
+            "output_tokens": last.get("output_tokens"),
+            "prompt_tokens": last.get("prompt_tokens"),
+            "reused": last.get("reused"),
+            "draft_accept": num(100 * last["drafts_accepted"] / last["drafts_offered"], 0)
+            if last.get("drafts_offered")
+            else None,
+        }
+        if last
+        else None,
         "recent": [r["decode_tok_s"] for r in reqs[:24]][::-1],
         "best": (m.get("best") or {}).get("decode", {}).get("tok_s"),
-        "totals": {"requests": tot.get("requests"), "prompt": prompt, "output": tot.get("written"),
-                   "cache_hit_pct": num(100 * reused / prompt, 0) if prompt else None,
-                   "since": tot.get("since")},
-        "gpu": {"name": gpu.get("name"), "used_mib": gpu.get("used_mib"), "total_mib": gpu.get("total_mib"),
-                "util": gpu.get("util_pct"), "temp": gpu.get("temp_c"), "power": gpu.get("power_w")} if gpu else None,
-        "ram": ram or None, "uptime_s": st.get("uptime_s"),
+        "totals": {
+            "requests": tot.get("requests"),
+            "prompt": prompt,
+            "output": tot.get("written"),
+            "cache_hit_pct": num(100 * reused / prompt, 0) if prompt else None,
+            "since": tot.get("since"),
+        },
+        "gpu": {
+            "name": gpu.get("name"),
+            "used_mib": gpu.get("used_mib"),
+            "total_mib": gpu.get("total_mib"),
+            "util": gpu.get("util_pct"),
+            "temp": gpu.get("temp_c"),
+            "power": gpu.get("power_w"),
+        }
+        if gpu
+        else None,
+        "ram": ram or None,
+        "uptime_s": st.get("uptime_s"),
     }
 
 
@@ -575,8 +672,14 @@ def model_chat(body: ModelChatIn):
     f = find(cfg, fresh=True)
     if not f:
         raise HTTPException(503, "No local model is running. Press Start model.")
-    payload = {"model": f["model"] or f["label"], "messages": body.messages, "stream": True,
-               "stream_options": {"include_usage": True}, "temperature": body.temperature, "top_p": 0.95}
+    payload = {
+        "model": f["model"] or f["label"],
+        "messages": body.messages,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+        "temperature": body.temperature,
+        "top_p": 0.95,
+    }
     headers = {"Authorization": f"Bearer {f['api_key']}"} if f["api_key"] else {}
 
     def ev(o):
@@ -585,8 +688,13 @@ def model_chat(body: ModelChatIn):
     def gen():
         start, first, n, usage, timings = time.time(), None, 0, None, None
         try:
-            with requests.post(f"{f['url'].rstrip('/')}/v1/chat/completions", json=payload, headers=headers,
-                               stream=True, timeout=(5, 600)) as r:
+            with requests.post(
+                f"{f['url'].rstrip('/')}/v1/chat/completions",
+                json=payload,
+                headers=headers,
+                stream=True,
+                timeout=(5, 600),
+            ) as r:
                 if not r.ok:
                     yield ev({"error": f"{r.status_code}: {r.text[:300]}"})
                     return
@@ -615,10 +723,21 @@ def model_chat(body: ModelChatIn):
             return
         end = time.time()
         out_tokens = (usage or {}).get("completion_tokens") or n
-        tok_s = (timings or {}).get("predicted_per_second") or (out_tokens / (end - first) if first and end > first else None)
-        yield ev({"done": True, "usage": usage, "engine": f["kind"], "model": f["label"],
-                  "ttft_s": num(first - start, 2) if first else None, "tok_s": num(tok_s),
-                  "tokens": out_tokens, "seconds": num(end - start)})
+        tok_s = (timings or {}).get("predicted_per_second") or (
+            out_tokens / (end - first) if first and end > first else None
+        )
+        yield ev(
+            {
+                "done": True,
+                "usage": usage,
+                "engine": f["kind"],
+                "model": f["label"],
+                "ttft_s": num(first - start, 2) if first else None,
+                "tok_s": num(tok_s),
+                "tokens": out_tokens,
+                "seconds": num(end - start),
+            }
+        )
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
@@ -635,8 +754,12 @@ def proxy_chat(c: ProxyChatIn):
         raise HTTPException(503, "No local model is running")
     url = re.sub(r"/v1/?$", "", found["url"].rstrip("/"))
     try:
-        r = requests.post(f"{url}/v1/chat/completions", json={"messages": c.messages, "stream": False}, timeout=300,
-                          headers={"Authorization": f"Bearer {found['api_key']}"} if found["api_key"] else {})
+        r = requests.post(
+            f"{url}/v1/chat/completions",
+            json={"messages": c.messages, "stream": False},
+            timeout=300,
+            headers={"Authorization": f"Bearer {found['api_key']}"} if found["api_key"] else {},
+        )
         r.raise_for_status()
         return {"reply": r.json()["choices"][0]["message"]["content"]}
     except Exception as e:

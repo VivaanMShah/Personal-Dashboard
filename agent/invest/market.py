@@ -1,18 +1,17 @@
-"""Tiny JSON-file helpers shared by the invest modules (one file per feature in data/).
-"""
+"""Tiny JSON-file helpers shared by the invest modules (one file per feature in data/)."""
 
 import json
 import os
-import threading
-from ..config import DATA
 import re
-from ..config import load
+import threading
 import time
-from datetime import date, datetime, timedelta
-import requests
 import xml.etree.ElementTree as ET
-import pandas as pd
+from datetime import date, datetime, timedelta
 
+import pandas as pd
+import requests
+
+from ..config import DATA, load
 
 # ---- Tiny JSON-file helpers shared by the invest modules (one file per feature in data/).
 _LOCK = threading.RLock()
@@ -39,13 +38,29 @@ def lock():
 
 # ---- Which stocks you care about (holdings + watchlists) and spotting them in a headline.
 ALIASES = {
-    "NVDA": ["nvidia"], "AAPL": ["apple"], "MSFT": ["microsoft"], "GOOGL": ["google", "alphabet"], "GOOG": ["google", "alphabet"],
-    "AMD": ["advanced micro devices"], "INTC": ["intel"], "TSLA": ["tesla"], "AMZN": ["amazon"], "META": ["meta platforms"],
-    "SOFI": ["sofi"], "RKLB": ["rocket lab"], "INTR": ["inter&co", "inter & co"], "SPY": ["s&p 500", "spdr s&p"],
-    "QQQ": ["nasdaq 100", "nasdaq-100"], "FITB": ["fifth third"], "PSIX": ["power solutions international"],
+    "NVDA": ["nvidia"],
+    "AAPL": ["apple"],
+    "MSFT": ["microsoft"],
+    "GOOGL": ["google", "alphabet"],
+    "GOOG": ["google", "alphabet"],
+    "AMD": ["advanced micro devices"],
+    "INTC": ["intel"],
+    "TSLA": ["tesla"],
+    "AMZN": ["amazon"],
+    "META": ["meta platforms"],
+    "SOFI": ["sofi"],
+    "RKLB": ["rocket lab"],
+    "INTR": ["inter&co", "inter & co"],
+    "SPY": ["s&p 500", "spdr s&p"],
+    "QQQ": ["nasdaq 100", "nasdaq-100"],
+    "FITB": ["fifth third"],
+    "PSIX": ["power solutions international"],
 }
-SUFFIX = re.compile(r"[,.]?\s+(inc|incorporated|corp|corporation|co|company|holdings?|group|ltd|limited|plc|n\.?v|s\.?a|"
-                    r"class [a-c]|technologies|technology|usa|trust|etf|common stock)\.?\b.*$", re.I)
+SUFFIX = re.compile(
+    r"[,.]?\s+(inc|incorporated|corp|corporation|co|company|holdings?|group|ltd|limited|plc|n\.?v|s\.?a|"
+    r"class [a-c]|technologies|technology|usa|trust|etf|common stock)\.?\b.*$",
+    re.I,
+)
 
 
 def holdings() -> list[str]:
@@ -60,6 +75,7 @@ def watchlist() -> list[str]:
     """Every symbol in your lists except the first (indices & macro)."""
     try:
         from .. import markets
+
         lists = markets.get()
         return [s for l in lists[1:] for s in l["symbols"]]
     except Exception:
@@ -87,6 +103,7 @@ def names(symbol: str) -> list[str]:
     out += [extra] if isinstance(extra, str) else list(extra or [])
     try:
         from agent import heatmap
+
         full = (heatmap.info(symbol).get("name") or "").strip()
     except Exception:
         full = ""
@@ -140,8 +157,26 @@ def get(symbols, fetch=None) -> dict[str, dict]:
 # ---- Upcoming dates that move your stocks: earnings and ex-dividend days (Yahoo Finance), FOMC decisions
 EVENTS = "events.json"
 FOMC_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
-MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
-                                       "september", "october", "november", "december"], 1)}
+MONTHS = {
+    m: i
+    for i, m in enumerate(
+        [
+            "january",
+            "february",
+            "march",
+            "april",
+            "may",
+            "june",
+            "july",
+            "august",
+            "september",
+            "october",
+            "november",
+            "december",
+        ],
+        1,
+    )
+}
 REFRESH_H = 12
 
 
@@ -150,7 +185,7 @@ def parse_fomc(html: str) -> list[dict]:
     out = []
     parts = re.split(r"<h4><a[^>]*>(\d{4}) FOMC Meetings</a></h4>", html)
     for year, body in zip(parts[1::2], parts[2::2]):
-        cells = re.findall(r'fomc-meeting__(month|date)[^>]*>(?:<strong>)?([^<]*)<', body)
+        cells = re.findall(r"fomc-meeting__(month|date)[^>]*>(?:<strong>)?([^<]*)<", body)
         month = None
         for kind, text in cells:
             text = text.strip()
@@ -165,8 +200,13 @@ def parse_fomc(html: str) -> list[dict]:
                     d = date(int(year), months[-1], int(days[-1]))
                 except ValueError:
                     continue
-                out.append({"date": d.isoformat(), "title": "FOMC rate decision" + (" (with projections)" if "*" in text else ""),
-                            "kind": "macro"})
+                out.append(
+                    {
+                        "date": d.isoformat(),
+                        "title": "FOMC rate decision" + (" (with projections)" if "*" in text else ""),
+                        "kind": "macro",
+                    }
+                )
                 month = None
     return out
 
@@ -186,6 +226,7 @@ def fetch_company(symbol: str) -> list[dict]:
     import yfinance as yf
 
     from ..sources import YF_LOCK
+
     with YF_LOCK:
         cal = yf.Ticker(symbol).calendar or {}
     out = []
@@ -193,10 +234,24 @@ def fetch_company(symbol: str) -> list[dict]:
     ed = ed if isinstance(ed, list) else [ed]
     if ed:
         est = cal.get("Earnings Average")
-        out.append({"date": str(ed[0]), "symbol": symbol, "kind": "earnings", "title": f"{symbol} earnings",
-                    "detail": f"EPS estimate {est:.2f}" if isinstance(est, (int, float)) else ""})
+        out.append(
+            {
+                "date": str(ed[0]),
+                "symbol": symbol,
+                "kind": "earnings",
+                "title": f"{symbol} earnings",
+                "detail": f"EPS estimate {est:.2f}" if isinstance(est, (int, float)) else "",
+            }
+        )
     if cal.get("Ex-Dividend Date"):
-        out.append({"date": str(cal["Ex-Dividend Date"]), "symbol": symbol, "kind": "dividend", "title": f"{symbol} ex-dividend"})
+        out.append(
+            {
+                "date": str(cal["Ex-Dividend Date"]),
+                "symbol": symbol,
+                "kind": "dividend",
+                "title": f"{symbol} ex-dividend",
+            }
+        )
     return out
 
 
@@ -237,31 +292,67 @@ def upcoming(days: int = 45, today: date | None = None, cfg=None) -> list[dict]:
 def alerts(now: datetime | None = None, cfg=None):
     """Evening before a holding reports (after 5pm) and the morning of a Fed decision (after 7am)."""
     from .. import alerts
+
     now = now or datetime.now()
     tomorrow = (now.date() + timedelta(days=1)).isoformat()
     for e in upcoming(3, now.date(), cfg):
         if e["kind"] == "earnings" and e.get("held") and e["date"] == tomorrow and now.hour >= 17:
-            alerts.push({"kind": "stocks", "key": f"earn|{e['symbol']}|{e['date']}",
-                           "title": f"{e['symbol']} reports earnings tomorrow ({e['date']})",
-                           "message": e.get("detail") or "Earnings tomorrow"}, cfg, now)
+            alerts.push(
+                {
+                    "kind": "stocks",
+                    "key": f"earn|{e['symbol']}|{e['date']}",
+                    "title": f"{e['symbol']} reports earnings tomorrow ({e['date']})",
+                    "message": e.get("detail") or "Earnings tomorrow",
+                },
+                cfg,
+                now,
+            )
         if e["kind"] == "macro" and e["date"] == now.date().isoformat() and now.hour >= 7:
-            alerts.push({"kind": "stocks", "key": f"macro|{e['title']}|{e['date']}",
-                           "title": f"Today: {e['title']}", "message": f"{e['title']} on {e['date']}"}, cfg, now)
+            alerts.push(
+                {
+                    "kind": "stocks",
+                    "key": f"macro|{e['title']}|{e['date']}",
+                    "title": f"Today: {e['title']}",
+                    "message": f"{e['title']} on {e['date']}",
+                },
+                cfg,
+                now,
+            )
 
 
 # ---- New SEC filings for your stocks, from SEC EDGAR's free JSON (no key).
 FILINGS = "filings.json"
 TICKERS_FILE = "sec_tickers.json"
 FORMS = {"8-K", "10-Q", "10-K", "6-K", "20-F", "S-1", "S-3", "SC 13D", "SC 13G", "SC 13D/A", "SC 13G/A", "4"}
-ITEMS = {"1.01": "signed a major agreement", "1.02": "ended a major agreement", "1.03": "bankruptcy",
-         "2.01": "completed an acquisition or sale", "2.02": "results of operations (earnings)",
-         "2.03": "took on debt", "2.05": "restructuring / layoffs", "2.06": "impairment",
-         "3.01": "listing problem", "3.02": "sold unregistered shares", "4.01": "changed auditor",
-         "4.02": "past financials can't be relied on", "5.02": "executive or director change",
-         "5.03": "changed bylaws", "5.07": "shareholder vote results", "7.01": "Reg FD disclosure",
-         "8.01": "other events", "9.01": "financial statements and exhibits"}
-CODES = {"P": "bought", "S": "sold", "A": "was awarded", "M": "exercised options for", "F": "gave up for taxes",
-         "G": "gifted", "D": "returned"}
+ITEMS = {
+    "1.01": "signed a major agreement",
+    "1.02": "ended a major agreement",
+    "1.03": "bankruptcy",
+    "2.01": "completed an acquisition or sale",
+    "2.02": "results of operations (earnings)",
+    "2.03": "took on debt",
+    "2.05": "restructuring / layoffs",
+    "2.06": "impairment",
+    "3.01": "listing problem",
+    "3.02": "sold unregistered shares",
+    "4.01": "changed auditor",
+    "4.02": "past financials can't be relied on",
+    "5.02": "executive or director change",
+    "5.03": "changed bylaws",
+    "5.07": "shareholder vote results",
+    "7.01": "Reg FD disclosure",
+    "8.01": "other events",
+    "9.01": "financial statements and exhibits",
+}
+CODES = {
+    "P": "bought",
+    "S": "sold",
+    "A": "was awarded",
+    "M": "exercised options for",
+    "F": "gave up for taxes",
+    "G": "gifted",
+    "D": "returned",
+}
 DAYS = 14
 
 
@@ -294,9 +385,24 @@ def recent(sub: dict, symbol: str, cik: int, since: date) -> list[dict]:
         url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/{doc}"
         items = [x.strip() for x in (r.get("items", [""] * (i + 1))[i] or "").split(",") if x.strip()]
         what = ", ".join(ITEMS.get(x, x) for x in items if x != "9.01") if form == "8-K" else ""
-        out.append({"symbol": symbol, "form": form, "date": when, "url": url, "accession": acc, "doc": doc,
-                    "summary": what or {"10-Q": "quarterly report", "10-K": "annual report", "6-K": "foreign issuer report",
-                                        "20-F": "annual report (foreign)", "4": "insider trade"}.get(form, form)})
+        out.append(
+            {
+                "symbol": symbol,
+                "form": form,
+                "date": when,
+                "url": url,
+                "accession": acc,
+                "doc": doc,
+                "summary": what
+                or {
+                    "10-Q": "quarterly report",
+                    "10-K": "annual report",
+                    "6-K": "foreign issuer report",
+                    "20-F": "annual report (foreign)",
+                    "4": "insider trade",
+                }.get(form, form),
+            }
+        )
     return out
 
 
@@ -307,7 +413,10 @@ def parse_form4(xml_text: str) -> str:
     rel = root.find(".//reportingOwner/reportingOwnerRelationship")
     title = ""
     if rel is not None:
-        title = (rel.findtext("officerTitle") or ("Director" if (rel.findtext("isDirector") or "").strip() in ("1", "true") else "")).strip()
+        title = (
+            rel.findtext("officerTitle")
+            or ("Director" if (rel.findtext("isDirector") or "").strip() in ("1", "true") else "")
+        ).strip()
     parts = []
     for t in root.findall(".//nonDerivativeTable/nonDerivativeTransaction"):
         code = (t.findtext(".//transactionCoding/transactionCode") or "").strip()
@@ -322,8 +431,11 @@ def parse_form4(xml_text: str) -> str:
     val = sum(p[1] * p[2] for p in parts if p[0] == code)
     px = val / sh if sh else 0
     money = f" (${val / 1e6:.1f}M)" if val >= 1e6 else (f" (${val:,.0f})" if val else "")
-    return (f"{name}{f' ({title})' if title else ''} {CODES.get(code, 'traded')} {sh:,.0f} sh"
-            + (f" at ${px:,.2f}" if px else "") + money)
+    return (
+        f"{name}{f' ({title})' if title else ''} {CODES.get(code, 'traded')} {sh:,.0f} sh"
+        + (f" at ${px:,.2f}" if px else "")
+        + money
+    )
 
 
 def _form4_text(f: dict, cfg) -> str:
@@ -343,8 +455,11 @@ def refresh_filings(cfg=None, now: datetime | None = None) -> dict:
     try:
         ciks = cik_map(cfg)
     except Exception as e:
-        d = {**old, "checked": now.isoformat(timespec="seconds"),
-             "errors": [f"SEC EDGAR: {str(e)[:120]} (set [invest] sec_user_agent to your name and email)"]}
+        d = {
+            **old,
+            "checked": now.isoformat(timespec="seconds"),
+            "errors": [f"SEC EDGAR: {str(e)[:120]} (set [invest] sec_user_agent to your name and email)"],
+        }
         write(FILINGS, d)
         return d
     held = set(holdings())
@@ -365,7 +480,9 @@ def refresh_filings(cfg=None, now: datetime | None = None) -> dict:
                     except Exception:
                         pass
                     time.sleep(0.15)  # SEC: stay well under 10 requests a second
-                f.update(held=s in held, found=now.isoformat(timespec="seconds"), new=bool(old.get("items") is not None))
+                f.update(
+                    held=s in held, found=now.isoformat(timespec="seconds"), new=bool(old.get("items") is not None)
+                )
                 items.append(f)
             time.sleep(0.15)
         except Exception as e:
@@ -376,8 +493,18 @@ def refresh_filings(cfg=None, now: datetime | None = None) -> dict:
     for f in items:
         if f.get("new") and f.get("held") and f["accession"] not in known and _worth_alert(f):
             from .. import alerts
-            alerts.push({"kind": "stocks", "key": f"sec|{f['accession']}", "title": f"{f['symbol']} filed a {f['form']}",
-                           "message": f"{f['summary']} (filed {f['date']})", "url": f["url"]}, cfg, now)
+
+            alerts.push(
+                {
+                    "kind": "stocks",
+                    "key": f"sec|{f['accession']}",
+                    "title": f"{f['symbol']} filed a {f['form']}",
+                    "message": f"{f['summary']} (filed {f['date']})",
+                    "url": f["url"],
+                },
+                cfg,
+                now,
+            )
     return d
 
 
@@ -394,6 +521,7 @@ SCREENS = "screens.json"
 
 def _rsi(close: pd.Series, n: int = 14) -> float:
     from agent.indicators import _rsi as rsi
+
     return float(rsi(close, n).iloc[-1])
 
 
@@ -405,7 +533,8 @@ def signals(symbol: str, df: pd.DataFrame, held: bool = False) -> list[dict]:
     last, prev = df.iloc[-1], df.iloc[-2]
     close, out = float(last["Close"]), []
     sig = lambda kind, text, value, strong=False: out.append(
-        {"symbol": symbol, "kind": kind, "text": text, "value": round(float(value), 2), "held": held, "strong": strong})
+        {"symbol": symbol, "kind": kind, "text": text, "value": round(float(value), 2), "held": held, "strong": strong}
+    )
     vol, avg = float(last.get("Volume") or 0), float(df["Volume"].iloc[-21:-1].mean() or 0)
     if avg and vol / avg >= 2:
         sig("volume", f"{vol / avg:.1f}x normal volume", vol / avg, vol / avg >= 3)
@@ -442,8 +571,11 @@ def refresh_screens(now: datetime | None = None, download=None, cfg=None) -> dic
             import yfinance as yf
 
             from ..sources import YF_LOCK
+
             with YF_LOCK:
-                df = yf.download(syms, period="1y", interval="1d", auto_adjust=False, progress=False, group_by="ticker", threads=True)
+                df = yf.download(
+                    syms, period="1y", interval="1d", auto_adjust=False, progress=False, group_by="ticker", threads=True
+                )
         else:
             df = download(syms)
         for s in syms:
@@ -456,17 +588,32 @@ def refresh_screens(now: datetime | None = None, download=None, cfg=None) -> dic
     d = {"checked": now.isoformat(timespec="seconds"), "asof": asof, "items": out, "errors": errors}
     write(SCREENS, d)
     from .. import alerts
+
     for x in out:
         if x["held"] and x["strong"]:
-            alerts.push({"kind": "stocks", "key": f"scr|{x['symbol']}|{x['kind']}|{asof}",
-                           "title": f"{x['symbol']}: {x['text']}", "message": f"Screen as of {asof}"}, cfg, now)
+            alerts.push(
+                {
+                    "kind": "stocks",
+                    "key": f"scr|{x['symbol']}|{x['kind']}|{asof}",
+                    "title": f"{x['symbol']}: {x['text']}",
+                    "message": f"Screen as of {asof}",
+                },
+                cfg,
+                now,
+            )
     return d
 
 
 # ---- Discovery: stocks from the whole US market, not just your holdings and watchlist.
-YAHOO_SCREENS = {"undervalued_growth_stocks": "undervalued growth", "undervalued_large_caps": "undervalued large cap",
-           "growth_technology_stocks": "growth tech", "most_actives": "most active", "day_gainers": "big gainer today",
-           "day_losers": "big loser today", "small_cap_gainers": "small-cap gainer"}
+YAHOO_SCREENS = {
+    "undervalued_growth_stocks": "undervalued growth",
+    "undervalued_large_caps": "undervalued large cap",
+    "growth_technology_stocks": "growth tech",
+    "most_actives": "most active",
+    "day_gainers": "big gainer today",
+    "day_losers": "big loser today",
+    "small_cap_gainers": "small-cap gainer",
+}
 MIN_CAP = 2e9
 MIN_PRICE = 5
 _discover_cache: dict = {}
@@ -475,6 +622,7 @@ DISCOVER_TTL = 3 * 3600
 
 def _pull(name: str, count: int = 40) -> list[dict]:
     import yfinance as yf
+
     return (yf.screen(name, count=count) or {}).get("quotes", [])
 
 
@@ -511,10 +659,22 @@ def candidates(limit: int = 25, pull=None, mine: set | None = None) -> list[dict
             cap, price = q.get("marketCap") or 0, q.get("regularMarketPrice") or 0
             if cap < MIN_CAP or price < MIN_PRICE:
                 continue
-            r = rows.setdefault(s, {"symbol": s, "name": q.get("shortName") or q.get("longName") or s, "price": round(price, 2),
-                                    "change_pct": round(q.get("regularMarketChangePercent") or 0, 2), "market_cap": cap,
-                                    "pe": q.get("trailingPE"), "fwd_pe": q.get("forwardPE"), "rating": _rating(q),
-                                    "year_pct": q.get("fiftyTwoWeekChangePercent"), "why": [], "yours": s in mine})
+            r = rows.setdefault(
+                s,
+                {
+                    "symbol": s,
+                    "name": q.get("shortName") or q.get("longName") or s,
+                    "price": round(price, 2),
+                    "change_pct": round(q.get("regularMarketChangePercent") or 0, 2),
+                    "market_cap": cap,
+                    "pe": q.get("trailingPE"),
+                    "fwd_pe": q.get("forwardPE"),
+                    "rating": _rating(q),
+                    "year_pct": q.get("fiftyTwoWeekChangePercent"),
+                    "why": [],
+                    "yours": s in mine,
+                },
+            )
             if label not in r["why"]:
                 r["why"].append(label)
     out = list(rows.values())
@@ -536,8 +696,13 @@ def candidates(limit: int = 25, pull=None, mine: set | None = None) -> list[dict
 
 def brief(rows: list[dict]) -> str:
     """Lines for a prompt."""
+
     def f(v, nd=1):
         return "-" if v is None else f"{v:.{nd}f}"
-    return "\n".join(f"- {r['symbol']} ({r['name']}): ${r['price']} ({r['change_pct']:+.2f}% today), cap ${r['market_cap'] / 1e9:.0f}B, "
-                     f"P/E {f(r['pe'])}, fwd {f(r['fwd_pe'])}, analysts {f(r['rating'])}/5 (1=strong buy), 1y {f(r['year_pct'])}%; "
-                     f"why: {', '.join(r['why'])}{' [already yours]' if r['yours'] else ''}" for r in rows)
+
+    return "\n".join(
+        f"- {r['symbol']} ({r['name']}): ${r['price']} ({r['change_pct']:+.2f}% today), cap ${r['market_cap'] / 1e9:.0f}B, "
+        f"P/E {f(r['pe'])}, fwd {f(r['fwd_pe'])}, analysts {f(r['rating'])}/5 (1=strong buy), 1y {f(r['year_pct'])}%; "
+        f"why: {', '.join(r['why'])}{' [already yours]' if r['yours'] else ''}"
+        for r in rows
+    )

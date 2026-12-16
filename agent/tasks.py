@@ -1,18 +1,16 @@
-"""Your own tasks, stored in SQLite.
-"""
+"""Your own tasks, stored in SQLite."""
 
+import re
 import sqlite3
 from datetime import datetime
-from .config import DATA
-import re
 from html import escape
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from . import refresh
-from .config import load
-from . import sources
 
+from . import refresh, sources
+from .config import DATA, load
 
 # ---- Your own tasks, stored in SQLite.
 DB = DATA / "tasks.db"
@@ -49,8 +47,10 @@ def task_key(t) -> str:
 def dismiss(key, title=""):
     """Mark an external item as handed in: it stops showing until you undo."""
     with _dconn() as c:
-        c.execute("INSERT OR REPLACE INTO dismissed (key, title, at) VALUES (?, ?, ?)",
-                  (key, title, datetime.now().isoformat(timespec="seconds")))
+        c.execute(
+            "INSERT OR REPLACE INTO dismissed (key, title, at) VALUES (?, ?, ?)",
+            (key, title, datetime.now().isoformat(timespec="seconds")),
+        )
 
 
 def undismiss(key):
@@ -65,7 +65,9 @@ def dismissed_keys() -> set:
 
 def dismissed_today() -> int:
     with _dconn() as c:
-        return c.execute("SELECT COUNT(*) FROM dismissed WHERE at >= ?", (datetime.now().date().isoformat(),)).fetchone()[0]
+        return c.execute(
+            "SELECT COUNT(*) FROM dismissed WHERE at >= ?", (datetime.now().date().isoformat(),)
+        ).fetchone()[0]
 
 
 def list_tasks(include_done=False):
@@ -218,8 +220,15 @@ def notion_edit(page_id: str, body: dict):
     due = body.get("due", ...)
     if due not in (..., None) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?", str(due)):
         raise HTTPException(400, "due looks like 2026-12-05 or 2026-12-05T17:00")
-    _notion_call(sources.update, page_id, body.get("title"), due, body.get("status"),
-                 body.get("priority", ...), body.get("type", ...))
+    _notion_call(
+        sources.update,
+        page_id,
+        body.get("title"),
+        due,
+        body.get("status"),
+        body.get("priority", ...),
+        body.get("type", ...),
+    )
     _resync_tasks()
     return {"ok": True}
 
@@ -245,7 +254,9 @@ def mark_task(t: dict, undo=False) -> str:
         return "Marked not done" if undo else "Done"
     if src == "notion" and t.get("id"):
         cfg = load()
-        sources.set_status(cfg, t["id"], cfg["notion"].get("new_status") or "Not started" if undo else sources.done_status(cfg))
+        sources.set_status(
+            cfg, t["id"], cfg["notion"].get("new_status") or "Not started" if undo else sources.done_status(cfg)
+        )
         _resync_tasks()
         return "Reopened in Notion" if undo else "Done in Notion"
     if t.get("key"):
@@ -265,18 +276,36 @@ a{{color:#e8e8ea;background:#26272d;border:1px solid #33343b;border-radius:9px;p
 
 def _link_page(token, undo):
     from . import alerts
+
     t = alerts.read(token or "")
     if not t:
-        return HTMLResponse(_PAGE.format(icon="⚠", verb="Link expired", title="Open the dashboard to update it.",
-                                         links='<a href="/">Open dashboard</a>'), status_code=400)
+        return HTMLResponse(
+            _PAGE.format(
+                icon="⚠",
+                verb="Link expired",
+                title="Open the dashboard to update it.",
+                links='<a href="/">Open dashboard</a>',
+            ),
+            status_code=400,
+        )
     try:
         verb = mark_task(t, undo=undo)
     except Exception as e:
-        return HTMLResponse(_PAGE.format(icon="⚠", verb="Couldn't update it", title=escape(str(e)[:200]),
-                                         links='<a href="/">Open dashboard</a>'), status_code=502)
+        return HTMLResponse(
+            _PAGE.format(
+                icon="⚠", verb="Couldn't update it", title=escape(str(e)[:200]), links='<a href="/">Open dashboard</a>'
+            ),
+            status_code=502,
+        )
     other = f'<a href="/a/{"done" if undo else "undo"}?t={token}">{"Mark it again" if undo else "Undo"}</a>'
-    return HTMLResponse(_PAGE.format(icon="↺" if undo else "✓", verb=verb, title=escape(t.get("title") or ""),
-                                     links=other + '<a href="/">Open dashboard</a>'))
+    return HTMLResponse(
+        _PAGE.format(
+            icon="↺" if undo else "✓",
+            verb=verb,
+            title=escape(t.get("title") or ""),
+            links=other + '<a href="/">Open dashboard</a>',
+        )
+    )
 
 
 _BOTS = ("bot", "crawler", "spider", "preview", "facebookexternalhit", "slack", "discord", "telegram", "whatsapp")

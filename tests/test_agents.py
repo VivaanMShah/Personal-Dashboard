@@ -1,4 +1,5 @@
 """Chat tab modes: the ACP session layer (with a fake agent), the dashboard MCP server, and the routes."""
+
 import threading
 
 import pytest
@@ -9,6 +10,7 @@ from agent.hermes import acp, chat
 
 class FakeClient:
     """Stands in for ACPClient: records requests, plays back `script` updates on session/prompt."""
+
     instances = []
 
     def __init__(self, cmd, env=None, cwd=None, on_notify=None, on_request=None):
@@ -112,7 +114,12 @@ def test_edited_history_undoes_in_same_session(fake):
     assert len([1 for m, p in c.requests if m == "session/new"]) == 1
     assert c.prompts()[-2:] == ["/undo 1", "second, edited"]
     # a page copy that differs from the start: undo everything, replay it
-    run(s, "chat", "follow up", history=[{"role": "user", "content": "other question"}, {"role": "assistant", "content": "other answer"}])
+    run(
+        s,
+        "chat",
+        "follow up",
+        history=[{"role": "user", "content": "other question"}, {"role": "assistant", "content": "other answer"}],
+    )
     assert c.prompts()[-2] == "/undo 2"
     last = c.prompts()[-1]
     assert "Earlier in this conversation" in last and "Vivaan: other question" in last and "You: other answer" in last
@@ -127,12 +134,24 @@ def test_linked_session_is_reopened_after_restart(fake):
 
     def init(self, *a, **k):
         orig(self, *a, **k)
-        self.load_script = [{"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": chat.prompt_text("hello", [acp.BASE])}},
-                            chunk("hi there")]
+        self.load_script = [
+            {
+                "sessionUpdate": "user_message_chunk",
+                "content": {"type": "text", "text": chat.prompt_text("hello", [acp.BASE])},
+            },
+            chunk("hi there"),
+        ]
+
     FakeClient.__init__ = init
     try:
-        s.run("chat", "next", [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi there"}], None, evs.append,
-              agent_session="h1")
+        s.run(
+            "chat",
+            "next",
+            [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi there"}],
+            None,
+            evs.append,
+            agent_session="h1",
+        )
     finally:
         FakeClient.__init__ = orig
     c = fake.instances[0]
@@ -144,11 +163,20 @@ def test_linked_session_is_reopened_after_restart(fake):
 
 
 def test_user_turns_round_trip():
-    prompt = chat.prompt_text("q3", [acp.instruction("chat", "x", first=True),
-                                         chat.REPLAY + "\nVivaan: q1\n\nYou: line one\n\nline two\n\nVivaan: q2\n\nYou: a2"])
+    prompt = chat.prompt_text(
+        "q3",
+        [
+            acp.instruction("chat", "x", first=True),
+            chat.REPLAY + "\nVivaan: q1\n\nYou: line one\n\nline two\n\nVivaan: q2\n\nYou: a2",
+        ],
+    )
     assert chat.user_turns(prompt) == [
-        {"role": "user", "content": "q1"}, {"role": "assistant", "content": "line one\n\nline two"},
-        {"role": "user", "content": "q2"}, {"role": "assistant", "content": "a2"}, {"role": "user", "content": "q3"}]
+        {"role": "user", "content": "q1"},
+        {"role": "assistant", "content": "line one\n\nline two"},
+        {"role": "user", "content": "q2"},
+        {"role": "assistant", "content": "a2"},
+        {"role": "user", "content": "q3"},
+    ]
     assert chat.user_turns("plain question") == [{"role": "user", "content": "plain question"}]
 
 
@@ -162,32 +190,47 @@ def test_common_cuts_at_turn_boundary():
 
 
 def test_fold_loaded_session():
-    msgs = chat.fold([
-        {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "what's due?"}},
-        chunk("checking", "agent_thought_chunk"),
-        {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "mcp__dashboard__get_tasks"},
-        {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
-         "content": [{"type": "content", "content": {"type": "text", "text": "SDP 5"}}]},
-        chunk("SDP 5 is due"),
-        {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "/undo 1"}},
-        {"sessionUpdate": "usage_update", "used": 1, "size": 2},
-    ])
+    msgs = chat.fold(
+        [
+            {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "what's due?"}},
+            chunk("checking", "agent_thought_chunk"),
+            {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "mcp__dashboard__get_tasks"},
+            {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "t1",
+                "status": "completed",
+                "content": [{"type": "content", "content": {"type": "text", "text": "SDP 5"}}],
+            },
+            chunk("SDP 5 is due"),
+            {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "/undo 1"}},
+            {"sessionUpdate": "usage_update", "used": 1, "size": 2},
+        ]
+    )
     assert msgs[0] == {"role": "user", "content": "what's due?"}
     st = msgs[1]["steps"]
     assert st[0] == {"kind": "text", "text": "", "think": "checking"}
     assert st[1] == {"kind": "tool", "id": "t1", "tool": "dashboard: get_tasks", "status": "ok", "result": "SDP 5"}
     assert st[2]["text"] == "SDP 5 is due" and len(msgs) == 2
-    assert chat.history_of(msgs) == [{"role": "user", "content": "what's due?"}, {"role": "assistant", "content": "SDP 5 is due"}]
+    assert chat.history_of(msgs) == [
+        {"role": "user", "content": "what's due?"},
+        {"role": "assistant", "content": "SDP 5 is due"},
+    ]
 
 
 def test_export_messages():
-    rows = [{"role": "system", "content": "sys"},
-            {"role": "user", "content": "use opencode"},
-            {"role": "assistant", "content": "", "reasoning": "hmm",
-             "tool_calls": [{"id": "c1", "function": {"name": "terminal", "arguments": "{\"command\": \"ls\"}"}}]},
-            {"role": "tool", "tool_call_id": "c1", "content": "a.txt"},
-            {"role": "assistant", "content": "done"},
-            {"role": "user", "content": "dropped", "active": 0}]
+    rows = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "use opencode"},
+        {
+            "role": "assistant",
+            "content": "",
+            "reasoning": "hmm",
+            "tool_calls": [{"id": "c1", "function": {"name": "terminal", "arguments": '{"command": "ls"}'}}],
+        },
+        {"role": "tool", "tool_call_id": "c1", "content": "a.txt"},
+        {"role": "assistant", "content": "done"},
+        {"role": "user", "content": "dropped", "active": 0},
+    ]
     msgs = chat.export_messages(rows)
     assert [m["role"] for m in msgs] == ["user", "assistant"]
     st = msgs[1]["steps"]
@@ -197,18 +240,24 @@ def test_export_messages():
 
 def test_hermes_sessions_from_db(tmp_path, monkeypatch):
     import sqlite3
+
     home = tmp_path / "hermes"
     home.mkdir()
     db = sqlite3.connect(home / "state.db")
-    db.execute("create table sessions (id, title, created_source, source, last_activity_at, started_at, message_count, archived, hidden, parent_session_id)")
-    db.executemany("insert into sessions values (?,?,?,?,?,?,?,?,?,?)", [
-        ("a", "From dashboard", "acp", "local", 30, 1, 4, 0, 0, None),
-        ("b", "From CLI", "cli", "local", 20, 1, 2, 0, 0, None),
-        ("c", "Archived", "cli", "local", 50, 1, 2, 1, 0, None),
-        ("d", "Empty", "acp", "acp", 60, 1, 0, 0, 0, None),
-        ("e", "Cron", "cron", "cron", 70, 1, 3, 0, 0, None),
-        ("f", "Subagent", "cli", "local", 80, 1, 3, 0, 0, "a"),
-    ])
+    db.execute(
+        "create table sessions (id, title, created_source, source, last_activity_at, started_at, message_count, archived, hidden, parent_session_id)"
+    )
+    db.executemany(
+        "insert into sessions values (?,?,?,?,?,?,?,?,?,?)",
+        [
+            ("a", "From dashboard", "acp", "local", 30, 1, 4, 0, 0, None),
+            ("b", "From CLI", "cli", "local", 20, 1, 2, 0, 0, None),
+            ("c", "Archived", "cli", "local", 50, 1, 2, 1, 0, None),
+            ("d", "Empty", "acp", "acp", 60, 1, 0, 0, 0, None),
+            ("e", "Cron", "cron", "cron", 70, 1, 3, 0, 0, None),
+            ("f", "Subagent", "cli", "local", 80, 1, 3, 0, 0, "a"),
+        ],
+    )
     db.commit()
     db.close()
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -221,7 +270,9 @@ def test_check_acp_tools(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     cfg = home / "config.yaml"
-    cfg.write_text("platform_toolsets:\n  cli: [terminal, file]\n  acp: [memory, skills, web]  # safe\n", encoding="utf-8")
+    cfg.write_text(
+        "platform_toolsets:\n  cli: [terminal, file]\n  acp: [memory, skills, web]  # safe\n", encoding="utf-8"
+    )
     acp.check_acp_tools("")
     for bad in ("platform_toolsets:\n  cli: [terminal]\n", "platform_toolsets:\n  acp: [web, terminal]\n", "x: 1\n"):
         cfg.write_text(bad, encoding="utf-8")
@@ -236,7 +287,9 @@ def test_mode_switch_sends_hint_and_effort(fake):
     c = fake.instances[0]
     last = c.prompts()[-1]
     assert "Mode: Research" in last and "grounded-citations" in last and acp.BASE not in last
-    assert {"sessionId": "s1", "configId": "reasoning_effort", "value": "medium"} in [p for m, p in c.requests if m == "session/set_config_option"]
+    assert {"sessionId": "s1", "configId": "reasoning_effort", "value": "medium"} in [
+        p for m, p in c.requests if m == "session/set_config_option"
+    ]
 
 
 def test_code_mode_uses_opencode_in_folder(fake, tmp_path):
@@ -253,14 +306,23 @@ def test_code_mode_uses_opencode_in_folder(fake, tmp_path):
 def test_tool_events_and_permission_deny(fake):
     s = chat.get("c5")
     run(s, "chat", "warm up", history=[])
-    perm = {"toolCall": {"toolCallId": "t1", "title": "edit a.py", "rawInput": {"path": "a.py"}},
-            "options": [{"optionId": "y", "kind": "allow_once"}, {"optionId": "a", "kind": "allow_always"},
-                        {"optionId": "n", "kind": "reject_once"}]}
+    perm = {
+        "toolCall": {"toolCallId": "t1", "title": "edit a.py", "rawInput": {"path": "a.py"}},
+        "options": [
+            {"optionId": "y", "kind": "allow_once"},
+            {"optionId": "a", "kind": "allow_always"},
+            {"optionId": "n", "kind": "reject_once"},
+        ],
+    }
     s.client.script = [
         {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "mcp__editor_dashboard_ab12cd34__get_tasks"},
         ("permission", perm),
-        {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed",
-         "content": [{"type": "content", "content": {"type": "text", "text": "rejected"}}]},
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "t1",
+            "status": "failed",
+            "content": [{"type": "content", "content": {"type": "text", "text": "rejected"}}],
+        },
         {"sessionUpdate": "usage_update", "used": 500, "size": 1000},
     ]
     evs = []
@@ -273,7 +335,9 @@ def test_tool_events_and_permission_deny(fake):
     s.run("chat", "do it", s.history, None, emit)
     tools = [e for e in evs if e["type"] == "tool"]
     assert tools[0] == {"type": "tool", "id": "t1", "tool": "dashboard: get_tasks", "status": "running"}
-    assert tools[1]["status"] == "pending" and tools[1]["args"] == {"path": "a.py"} and "edit a.py" in tools[1]["reason"]
+    assert (
+        tools[1]["status"] == "pending" and tools[1]["args"] == {"path": "a.py"} and "edit a.py" in tools[1]["reason"]
+    )
     assert tools[2]["status"] == "denied"
     assert "status" not in tools[3] and tools[3]["result"] == "rejected"  # stays "denied" on the card
     assert s.client.perm_replies == [{"outcome": {"outcome": "selected", "optionId": "n"}}]
@@ -283,8 +347,16 @@ def test_tool_events_and_permission_deny(fake):
 def test_permission_cancelled_on_stop(fake):
     s = chat.get("c6")
     run(s, "chat", "warm up", history=[])
-    s.client.script = [("permission", {"toolCall": {"toolCallId": "t9"}, "options": [{"optionId": "y", "kind": "allow_once"}]})]
-    s.run("chat", "go", s.history, None, lambda ev: ev.get("status") == "pending" and threading.Timer(0.05, s.stop).start())
+    s.client.script = [
+        ("permission", {"toolCall": {"toolCallId": "t9"}, "options": [{"optionId": "y", "kind": "allow_once"}]})
+    ]
+    s.run(
+        "chat",
+        "go",
+        s.history,
+        None,
+        lambda ev: ev.get("status") == "pending" and threading.Timer(0.05, s.stop).start(),
+    )
     assert s.client.perm_replies == [{"outcome": {"outcome": "cancelled"}}]
 
 
@@ -337,14 +409,20 @@ def test_mcp_admin_gets_dashboard_changes(monkeypatch):
 # ---- routes ----
 def test_routes_validate(fake, tmp_path):
     from fastapi import HTTPException
+
     from agent.hermes import chat
     from agent.server import app
-    assert {"/api/agent/chat", "/api/agent/approve", "/api/agent/stop", "/api/agent/reset", "/api/agent/status"} <= set(app.openapi()["paths"])
+
+    assert {"/api/agent/chat", "/api/agent/approve", "/api/agent/stop", "/api/agent/reset", "/api/agent/status"} <= set(
+        app.openapi()["paths"]
+    )
     st = chat.status()
     assert [m["id"] for m in st["modes"]] == ["chat", "research", "think", "code"]
-    for body in (chat.ChatIn(session="x", message="hi", mode="operator"),
-                 chat.ChatIn(session="x", message="hi", mode="code", cwd=str(tmp_path / "missing")),
-                 chat.ChatIn(session="x", message="  ", mode="chat")):
+    for body in (
+        chat.ChatIn(session="x", message="hi", mode="operator"),
+        chat.ChatIn(session="x", message="hi", mode="code", cwd=str(tmp_path / "missing")),
+        chat.ChatIn(session="x", message="  ", mode="chat"),
+    ):
         with pytest.raises(HTTPException) as e:
             chat.chat(body)
         assert e.value.status_code == 400

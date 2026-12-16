@@ -10,6 +10,7 @@ start(title, minutes, opts) can, each one switchable per session:
 stop() undoes it, logs the session to history and shows a "Focus done" toast. A timer stops it at the end; tick() (background
 loop) is the backstop if the server restarted mid-session. State: data/focus_state.json.
 """
+
 import json
 import os
 import subprocess
@@ -53,6 +54,7 @@ def _toasts(enable: bool | None):
     if os.name != "nt":
         return None
     import winreg
+
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _REG) as k:
         try:
             prev = winreg.QueryValueEx(k, _VAL)[0]
@@ -67,8 +69,12 @@ def _toasts(enable: bool | None):
 
 def _ps(script: str):
     if os.name == "nt":
-        subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], creationflags=NOWIN,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            creationflags=NOWIN,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
 
 def _minimize(on: bool):
@@ -79,7 +85,17 @@ def _close(apps: list[str]) -> list[str]:
     closed = []
     for a in apps:
         name = os.path.basename(str(a)).removesuffix(".exe")
-        if not name or name.lower() in {"python", "pythonw", "node", "explorer", "hermes", "powershell", "cmd", "code", "claude"}:
+        if not name or name.lower() in {
+            "python",
+            "pythonw",
+            "node",
+            "explorer",
+            "hermes",
+            "powershell",
+            "cmd",
+            "code",
+            "claude",
+        }:
             continue  # never the dashboard itself, the shell or the editor
         if os.name == "nt":
             r = subprocess.run(["taskkill", "/IM", f"{name}.exe"], capture_output=True, creationflags=NOWIN)
@@ -94,8 +110,11 @@ def _open(target: str):
 
 
 # ---------------- start / stop ----------------
-def start(title: str, minutes: float, opts: dict | None = None, cfg: dict | None = None, now: datetime | None = None) -> dict:
+def start(
+    title: str, minutes: float, opts: dict | None = None, cfg: dict | None = None, now: datetime | None = None
+) -> dict:
     from .config import load
+
     cfg, now = cfg or load(), now or datetime.now()
     if not 1 <= minutes <= 240:
         raise ValueError("focus is 1-240 minutes")
@@ -103,9 +122,15 @@ def start(title: str, minutes: float, opts: dict | None = None, cfg: dict | None
     with _lock:
         if active(now):
             stop(completed=False, log=True)
-        s = {"title": (title or "Focus")[:200], "started": now.isoformat(timespec="seconds"),
-             "ends": (now + timedelta(minutes=minutes)).isoformat(timespec="seconds"), "minutes": minutes, "opts": o,
-             "did": [], "held": []}
+        s = {
+            "title": (title or "Focus")[:200],
+            "started": now.isoformat(timespec="seconds"),
+            "ends": (now + timedelta(minutes=minutes)).isoformat(timespec="seconds"),
+            "minutes": minutes,
+            "opts": o,
+            "did": [],
+            "held": [],
+        }
         if o["silence"]:
             try:
                 s["prev_toasts"] = _toasts(False)
@@ -140,6 +165,7 @@ def _arm(seconds):
 def stop(completed: bool = True, log: bool = True, now: datetime | None = None) -> dict | None:
     """Undo everything, send held alerts, log it. Returns the finished session (None if none was running)."""
     from . import alerts
+
     now = now or datetime.now()
     with _lock:
         s = state()
@@ -161,11 +187,20 @@ def stop(completed: bool = True, log: bool = True, now: datetime | None = None) 
     mins = round(min(s["minutes"], (now - started).total_seconds() / 60), 1)
     if log and mins >= 1:
         from . import history
-        history.add("focus", s["started"], s["title"], f"{round(mins)} min{'' if completed else ' (stopped early)'}", ts=s["started"],
-                    meta={"minutes": mins, "done": completed})
+
+        history.add(
+            "focus",
+            s["started"],
+            s["title"],
+            f"{round(mins)} min{'' if completed else ' (stopped early)'}",
+            ts=s["started"],
+            meta={"minutes": mins, "done": completed},
+        )
     try:
-        alerts.toast("Focus done" if completed else "Focus stopped", f"{s['title']} · {round(mins)} min"
-                       + (f" · {len(s['held'])} alerts were held" if s.get("held") else ""))
+        alerts.toast(
+            "Focus done" if completed else "Focus stopped",
+            f"{s['title']} · {round(mins)} min" + (f" · {len(s['held'])} alerts were held" if s.get("held") else ""),
+        )
     except Exception:
         pass
     for a in s.get("held", []):  # deliver what was held, oldest first
@@ -178,6 +213,7 @@ def stop(completed: bool = True, log: bool = True, now: datetime | None = None) 
 
 def routines_cfg():
     from .config import load
+
     return load()
 
 

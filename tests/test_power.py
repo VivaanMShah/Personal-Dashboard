@@ -1,4 +1,5 @@
 """Agent on/off: the route's guard, and that switches only do what's needed. Nothing real is started or stopped."""
+
 import json
 
 import pytest
@@ -44,8 +45,9 @@ def test_one_failure_doesnt_block_the_other(calls, monkeypatch):
 def test_bot_status_checks_the_process(monkeypatch, tmp_path):
     monkeypatch.setattr(power, "_hermes_home", lambda: tmp_path)
     assert power.bot_status()["state"] == "off"
-    (tmp_path / "gateway_state.json").write_text(json.dumps(
-        {"pid": 5, "gateway_state": "running", "platforms": {"discord": {"state": "connected"}}}))
+    (tmp_path / "gateway_state.json").write_text(
+        json.dumps({"pid": 5, "gateway_state": "running", "platforms": {"discord": {"state": "connected"}}})
+    )
     monkeypatch.setattr(power.llm, "_alive", lambda pid: False)  # stale file after a crash
     assert power.bot_status()["state"] == "off"
     monkeypatch.setattr(power.llm, "_alive", lambda pid: True)

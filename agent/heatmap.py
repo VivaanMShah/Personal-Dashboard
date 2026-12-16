@@ -9,22 +9,22 @@ The page side lives in web-next/components/heatmap/.
 """
 
 import json
+import math
 import threading
 import time
-import yfinance as yf
-from agent.config import DATA
-from agent.sources import NAMES
-import math
+
 import numpy as np
 import pandas as pd
-from agent import markets
-from agent.sources import YF_LOCK
-from .indicators import DEFAULT_INDICATORS, INDICATOR_GROUPS, INDICATOR_SPECS, compute_indicators
+import yfinance as yf
 from fastapi import APIRouter, HTTPException
 
+from agent import markets
+from agent.config import DATA
+from agent.sources import NAMES, YF_LOCK
+
+from .indicators import DEFAULT_INDICATORS, INDICATOR_GROUPS, INDICATOR_SPECS, compute_indicators
 
 # ---- Market heatmap (moved here from Microvest MarketInfo).
-
 
 
 # ---- Sector + company name per ticker, looked up once from Yahoo and kept in data/sectors.json.
@@ -91,8 +91,11 @@ def fill_missing(symbols) -> None:
     """Look up any tickers we don't know yet, in the background. Safe to call often."""
     have = known()
     now = time.time()
-    todo = [s for s in symbols if not is_macro(s)
-            and (s not in have or (have[s].get("failed") and now - have[s]["failed"] > RETRY_SECONDS))]
+    todo = [
+        s
+        for s in symbols
+        if not is_macro(s) and (s not in have or (have[s].get("failed") and now - have[s]["failed"] > RETRY_SECONDS))
+    ]
     if not todo or _running.is_set():
         return
     _running.set()
@@ -120,18 +123,29 @@ _hist = {}  # symbol -> (at, DataFrame)
 
 # Which columns each indicator draws, and how. Panes: overlay (on price), volume, or its own lower pane.
 SERIES = {
-    "sma20": [("SMA20", "line")], "sma50": [("SMA50", "line")], "sma100": [("SMA100", "line")],
-    "sma200": [("SMA200", "line")], "ema9": [("EMA9", "line")], "ema21": [("EMA21", "line")],
-    "ema50": [("EMA50", "line")], "vwap": [("VWAP", "dash")],
+    "sma20": [("SMA20", "line")],
+    "sma50": [("SMA50", "line")],
+    "sma100": [("SMA100", "line")],
+    "sma200": [("SMA200", "line")],
+    "ema9": [("EMA9", "line")],
+    "ema21": [("EMA21", "line")],
+    "ema50": [("EMA50", "line")],
+    "vwap": [("VWAP", "dash")],
     "bbands": [("BB_UP", "line"), ("BB_MID", "dash"), ("BB_LOW", "line")],
     "ichimoku": [("TENKAN", "line"), ("KIJUN", "line"), ("SENKOU_A", "dash"), ("SENKOU_B", "dash")],
     "donchian": [("DONCHIAN_HIGH", "dash"), ("DONCHIAN_LOW", "dash")],
-    "psar": [("PSAR", "dots")], "supertrend": [("SUPERTREND", "line")],
-    "rsi14": [("RSI14", "line")], "rsi29": [("RSI29", "line")],
+    "psar": [("PSAR", "dots")],
+    "supertrend": [("SUPERTREND", "line")],
+    "rsi14": [("RSI14", "line")],
+    "rsi29": [("RSI29", "line")],
     "macd": [("MACD_HIST", "hist"), ("MACD", "line"), ("MACD_SIGNAL", "line2")],
     "stochastic": [("STOCH_K", "line"), ("STOCH_D", "line2")],
-    "adx": [("ADX", "line")], "cci": [("CCI", "line")], "atr": [("ATR", "line")],
-    "roc": [("ROC", "line")], "mfi": [("MFI", "line")], "obv": [("OBV", "line")],
+    "adx": [("ADX", "line")],
+    "cci": [("CCI", "line")],
+    "atr": [("ATR", "line")],
+    "roc": [("ROC", "line")],
+    "mfi": [("MFI", "line")],
+    "obv": [("OBV", "line")],
     "volume_ma": [("VOLUME_MA", "line")],
 }
 LEVELS = {"rsi14": [30, 70], "rsi29": [30, 70], "stochastic": [20, 80], "mfi": [20, 80], "cci": [-100, 100]}
@@ -170,8 +184,9 @@ def tiles(force: bool = False) -> dict:
     out, errors = [], []
     if symbols:
         with YF_LOCK:
-            df = yf.download(symbols, period="1mo", interval="1d", auto_adjust=False, progress=False,
-                             group_by="ticker", threads=True)
+            df = yf.download(
+                symbols, period="1mo", interval="1d", auto_adjust=False, progress=False, group_by="ticker", threads=True
+            )
         member = {s: [l["name"] for l in lists if s in l["symbols"]] for s in symbols}
         for s in symbols:
             try:
@@ -185,24 +200,28 @@ def tiles(force: bool = False) -> dict:
                 vol = float(last.get("Volume") or 0)
                 dollar = price * vol
                 meta = info(s)
-                out.append({
-                    "symbol": s,
-                    "name": meta["name"],
-                    "sector": meta["sector"] or "Unclassified",
-                    "lists": member[s],
-                    "price": _num(price, 2),
-                    "prev_close": _num(prev_close, 2),
-                    "change": _num(price - prev_close, 2),
-                    "change_pct": _pct(price, prev_close),
-                    "chg_5d": _pct(price, float(closes.iloc[-6])) if len(closes) > 5 else None,
-                    "chg_1m": _pct(price, float(closes.iloc[0])),
-                    "open": _num(last.get("Open"), 2), "high": _num(last.get("High"), 2), "low": _num(last.get("Low"), 2),
-                    "volume": int(vol) if vol else 0,
-                    # tile area: log of dollar volume (as in MarketInfo); None = no volume (indices), page uses the median
-                    "weight": _num(np.log10(dollar), 3) if dollar > 1 else None,
-                    "spark": [_num(c, 2) for c in closes.tolist()],
-                    "asof": str(f.index[-1].date()),
-                })
+                out.append(
+                    {
+                        "symbol": s,
+                        "name": meta["name"],
+                        "sector": meta["sector"] or "Unclassified",
+                        "lists": member[s],
+                        "price": _num(price, 2),
+                        "prev_close": _num(prev_close, 2),
+                        "change": _num(price - prev_close, 2),
+                        "change_pct": _pct(price, prev_close),
+                        "chg_5d": _pct(price, float(closes.iloc[-6])) if len(closes) > 5 else None,
+                        "chg_1m": _pct(price, float(closes.iloc[0])),
+                        "open": _num(last.get("Open"), 2),
+                        "high": _num(last.get("High"), 2),
+                        "low": _num(last.get("Low"), 2),
+                        "volume": int(vol) if vol else 0,
+                        # tile area: log of dollar volume (as in MarketInfo); None = no volume (indices), page uses the median
+                        "weight": _num(np.log10(dollar), 3) if dollar > 1 else None,
+                        "spark": [_num(c, 2) for c in closes.tolist()],
+                        "asof": str(f.index[-1].date()),
+                    }
+                )
             except Exception:
                 errors.append(s)
 
@@ -248,8 +267,10 @@ def _history_frame(symbol: str) -> pd.DataFrame:
 
 def catalog() -> dict:
     return {
-        "specs": {k: {"label": v["label"], "pane": v["pane"], "color": v["color"], "levels": LEVELS.get(k)}
-                  for k, v in INDICATOR_SPECS.items()},
+        "specs": {
+            k: {"label": v["label"], "pane": v["pane"], "color": v["color"], "levels": LEVELS.get(k)}
+            for k, v in INDICATOR_SPECS.items()
+        },
         "groups": INDICATOR_GROUPS,
         "defaults": DEFAULT_INDICATORS,
     }
@@ -270,12 +291,22 @@ def history(symbol: str, selected) -> dict:
     for key in selected:
         spec = INDICATOR_SPECS[key]
         series[key] = {
-            "label": spec["label"], "pane": spec["pane"], "color": spec["color"], "levels": LEVELS.get(key),
+            "label": spec["label"],
+            "pane": spec["pane"],
+            "color": spec["color"],
+            "levels": LEVELS.get(key),
             "lines": [{"name": c, "style": style, "data": col(c)} for c, style in SERIES[key] if c in ind],
         }
 
     candles = [
-        {"time": t, "open": _num(o, 2), "high": _num(h, 2), "low": _num(l, 2), "close": _num(c, 2), "volume": int(v or 0)}
+        {
+            "time": t,
+            "open": _num(o, 2),
+            "high": _num(h, 2),
+            "low": _num(l, 2),
+            "close": _num(c, 2),
+            "volume": int(v or 0),
+        }
         for t, o, h, l, c, v in zip(times, df["Open"], df["High"], df["Low"], df["Close"], df["Volume"])
     ]
     close = df["Close"].astype(float)
@@ -284,18 +315,32 @@ def history(symbol: str, selected) -> dict:
     this_year = close[close.index.year == close.index[-1].year]
     meta = ensure(symbol)  # tickers looked up from the search box aren't in the cache yet
     stats = {
-        "price": _num(last, 2), "prev_close": _num(prev, 2), "change": _num(last - prev, 2), "change_pct": _pct(last, prev),
-        "open": _num(df["Open"].iloc[-1], 2), "high": _num(df["High"].iloc[-1], 2), "low": _num(df["Low"].iloc[-1], 2),
-        "volume": int(df["Volume"].iloc[-1] or 0), "avg_volume": int(df["Volume"].iloc[-30:].mean() or 0),
-        "high_52w": _num(year.max(), 2), "low_52w": _num(year.min(), 2),
-        "chg_1y": _pct(last, float(year.iloc[0])), "chg_ytd": _pct(last, float(this_year.iloc[0])) if len(this_year) else None,
+        "price": _num(last, 2),
+        "prev_close": _num(prev, 2),
+        "change": _num(last - prev, 2),
+        "change_pct": _pct(last, prev),
+        "open": _num(df["Open"].iloc[-1], 2),
+        "high": _num(df["High"].iloc[-1], 2),
+        "low": _num(df["Low"].iloc[-1], 2),
+        "volume": int(df["Volume"].iloc[-1] or 0),
+        "avg_volume": int(df["Volume"].iloc[-30:].mean() or 0),
+        "high_52w": _num(year.max(), 2),
+        "low_52w": _num(year.min(), 2),
+        "chg_1y": _pct(last, float(year.iloc[0])),
+        "chg_ytd": _pct(last, float(this_year.iloc[0])) if len(this_year) else None,
         "rsi14": _num(ind["RSI14"].iloc[-1], 1),
         "vs_sma50": _pct(last, float(ind["SMA50"].iloc[-1])) if not np.isnan(ind["SMA50"].iloc[-1]) else None,
         "vs_sma200": _pct(last, float(ind["SMA200"].iloc[-1])) if not np.isnan(ind["SMA200"].iloc[-1]) else None,
         "asof": times[-1],
     }
-    return {"symbol": symbol, "name": meta["name"], "sector": meta["sector"], "candles": candles,
-            "indicators": series, "stats": stats}
+    return {
+        "symbol": symbol,
+        "name": meta["name"],
+        "sector": meta["sector"],
+        "candles": candles,
+        "indicators": series,
+        "stats": stats,
+    }
 
 
 # ---- /api/heatmap routes, mounted by agent/server.py.

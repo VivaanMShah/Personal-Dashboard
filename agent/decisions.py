@@ -17,13 +17,14 @@ import json
 import re
 import threading
 from datetime import datetime, timedelta
-from .config import DATA
 from html import escape
+
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from .tasks import _is_bot
 
+from .config import DATA
+from .tasks import _is_bot
 
 # ---- Decision inbox: the few things that need your call, as a queue. One tap and the dashboard does it.
 DIR = DATA / "decisions"
@@ -68,17 +69,39 @@ def all_decisions(status: str | None = None, limit: int = 60) -> list[dict]:
     return out[:limit]
 
 
-def create(kind: str, key: str, title: str, why: str, options: list[dict], ctx: dict | None = None, link: str | None = None,
-           now: datetime | None = None, notify: bool = True, cfg: dict | None = None) -> dict | None:
+def create(
+    kind: str,
+    key: str,
+    title: str,
+    why: str,
+    options: list[dict],
+    ctx: dict | None = None,
+    link: str | None = None,
+    now: datetime | None = None,
+    notify: bool = True,
+    cfg: dict | None = None,
+) -> dict | None:
     """Add a decision unless one with this key already exists (any status). options: [{"id", "label", "action"?, "style"?}]."""
     now = now or datetime.now()
     did = f"{kind}-{_slug(key)}"[:80].strip("-")
     with _lock:
         if _path(did).exists():
             return None
-        d = save({"id": did, "kind": kind, "key": key, "title": title[:200], "why": why[:1500], "options": options, "ctx": ctx or {},
-                  "link": link, "status": "open", "created": now.isoformat(timespec="seconds"),
-                  "expires": (now + timedelta(days=TTL_DAYS.get(kind, 3))).isoformat(timespec="seconds")})
+        d = save(
+            {
+                "id": did,
+                "kind": kind,
+                "key": key,
+                "title": title[:200],
+                "why": why[:1500],
+                "options": options,
+                "ctx": ctx or {},
+                "link": link,
+                "status": "open",
+                "created": now.isoformat(timespec="seconds"),
+                "expires": (now + timedelta(days=TTL_DAYS.get(kind, 3))).isoformat(timespec="seconds"),
+            }
+        )
     if notify:
         _notify(d, cfg, now)
     return d
@@ -87,6 +110,7 @@ def create(kind: str, key: str, title: str, why: str, options: list[dict], ctx: 
 def _notify(d, cfg, now):
     from . import alerts
     from .config import load
+
     cfg = cfg or load()
     base = alerts.public_url(cfg)
     lines = [d["why"]]
@@ -94,8 +118,18 @@ def _notify(d, cfg, now):
         for o in d["options"]:
             lines.append(f"{o['label']}: <{base}/a/decide?t={alerts.sign({'d': d['id'], 'o': o['id']}, days=7)}>")
         lines.append(f"All decisions: <{base}/#today>")
-    alerts.push({"kind": "decision", "key": f"dec|{d['id']}", "title": f"Decide: {d['title']}", "message": d["why"][:300],
-                   "long": "\n".join(lines)}, cfg, now, quiet_ok=d["kind"] == "selfedit")
+    alerts.push(
+        {
+            "kind": "decision",
+            "key": f"dec|{d['id']}",
+            "title": f"Decide: {d['title']}",
+            "message": d["why"][:300],
+            "long": "\n".join(lines),
+        },
+        cfg,
+        now,
+        quiet_ok=d["kind"] == "selfedit",
+    )
 
 
 # ---------------- deciding ----------------
@@ -126,12 +160,14 @@ def _ack(d, o, now):
 
 def _draft(d, o, now):
     from .hermes import jobs
+
     note = jobs.submit("draft", email=d["ctx"].get("email"), notify=True)
     return f"Hermes is drafting a reply (note {note['id']}). It shows under the email when it's ready; you send it yourself."
 
 
 def _idea_close(d, o, now):
     from .invest import ideas
+
     i = ideas.update(int(d["ctx"]["idea_id"]), {"status": "closed"}, now)
     r = i.get("return_pct")
     return f"Closed on paper{f' at {r:+.1f}%' if r is not None else ''}."
@@ -139,6 +175,7 @@ def _idea_close(d, o, now):
 
 def _task(d, o, now):
     from . import tasks
+
     tid = int(d["ctx"]["task_id"])
     if o["id"] == "done":
         tasks.set_done(tid, True)
@@ -155,16 +192,25 @@ def _task(d, o, now):
 
 def _selfedit(d, o, now):
     from . import selfedit
+
     return selfedit.apply(d["ctx"]["proposal"]) if o["id"] == "apply" else selfedit.reject(d["ctx"]["proposal"])
 
 
 def _journal_skip(d, o, now):
     from . import journal
+
     journal.skip(d["ctx"]["symbol"])
     return "Skipped. It won't ask about this position again."
 
 
-ACTIONS = {"ack": _ack, "draft": _draft, "idea_close": _idea_close, "task": _task, "selfedit": _selfedit, "journal_skip": _journal_skip}
+ACTIONS = {
+    "ack": _ack,
+    "draft": _draft,
+    "idea_close": _idea_close,
+    "task": _task,
+    "selfedit": _selfedit,
+    "journal_skip": _journal_skip,
+}
 
 
 # ---------------- collecting ----------------
@@ -173,6 +219,7 @@ def collect(now: datetime | None = None, snap: dict | None = None, cfg: dict | N
     now = now or datetime.now()
     if snap is None:
         from . import refresh
+
         snap = refresh.live_snapshot() or {}
     new = []
     for fn in (_emails, _ideas, _tasks, _journal):
@@ -190,40 +237,89 @@ def _emails(now, snap, cfg):
         if not m.get("unread") or not m.get("id"):
             continue
         try:
-            age = now - datetime.fromisoformat(str(m.get("date")).replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+            age = now - datetime.fromisoformat(str(m.get("date")).replace("Z", "+00:00")).astimezone().replace(
+                tzinfo=None
+            )
         except Exception:
             continue
         if timedelta(hours=2) <= age <= timedelta(days=3):
             who = (m.get("from") or "someone").split("<")[0].strip()
-            out.append(create("email_reply", m["id"], f"Reply to {who}?", f"\"{m.get('title')}\" has been unread for "
-                              f"{int(age.total_seconds() // 3600)}h. {m.get('summary') or m.get('snippet') or ''}".strip(),
-                              [{"id": "draft", "label": "Draft a reply", "action": "draft", "style": "acc"}, {"id": "skip", "label": "Dismiss"}],
-                              ctx={"email": {k: m.get(k) for k in ("id", "title", "from", "from_email", "snippet", "summary", "url", "date")}},
-                              link=m.get("url"), now=now, cfg=cfg))
+            out.append(
+                create(
+                    "email_reply",
+                    m["id"],
+                    f"Reply to {who}?",
+                    f'"{m.get("title")}" has been unread for '
+                    f"{int(age.total_seconds() // 3600)}h. {m.get('summary') or m.get('snippet') or ''}".strip(),
+                    [
+                        {"id": "draft", "label": "Draft a reply", "action": "draft", "style": "acc"},
+                        {"id": "skip", "label": "Dismiss"},
+                    ],
+                    ctx={
+                        "email": {
+                            k: m.get(k)
+                            for k in ("id", "title", "from", "from_email", "snippet", "summary", "url", "date")
+                        }
+                    },
+                    link=m.get("url"),
+                    now=now,
+                    cfg=cfg,
+                )
+            )
     return out
 
 
 def _ideas(now, snap, cfg):
     from .invest import ideas
+
     out = []
     for i in ideas.all_ideas():
-        if i.get("status") == "open" and i.get("opened_at") and i.get("entry") \
-                and datetime.fromisoformat(i["opened_at"]) > now - timedelta(days=2):
-            out.append(create("idea_opened", f"{i['id']}-{i['opened_at']}", f"{i['symbol']} paper idea opened",
-                              f"Entry triggered at ${i.get('open_price')}. Thesis: {i['thesis'][:240]}",
-                              [{"id": "keep", "label": "Keep it open", "style": "acc"}, {"id": "close", "label": "Close it (paper)", "action": "idea_close"}],
-                              ctx={"idea_id": i["id"]}, link="#heatmap", now=now, cfg=cfg))
+        if (
+            i.get("status") == "open"
+            and i.get("opened_at")
+            and i.get("entry")
+            and datetime.fromisoformat(i["opened_at"]) > now - timedelta(days=2)
+        ):
+            out.append(
+                create(
+                    "idea_opened",
+                    f"{i['id']}-{i['opened_at']}",
+                    f"{i['symbol']} paper idea opened",
+                    f"Entry triggered at ${i.get('open_price')}. Thesis: {i['thesis'][:240]}",
+                    [
+                        {"id": "keep", "label": "Keep it open", "style": "acc"},
+                        {"id": "close", "label": "Close it (paper)", "action": "idea_close"},
+                    ],
+                    ctx={"idea_id": i["id"]},
+                    link="#heatmap",
+                    now=now,
+                    cfg=cfg,
+                )
+            )
         if i.get("status") in ("open", "watching") and i.get("review_sent"):
-            out.append(create("idea_review", f"{i['id']}-{i['review_sent']}", f"Review your {i['symbol']} idea",
-                              f"Its review date came. Paper return {i.get('return_pct') if i.get('return_pct') is not None else '—'}%. "
-                              f"Thesis: {i['thesis'][:240]}",
-                              [{"id": "keep", "label": "Still valid", "style": "acc"}, {"id": "close", "label": "Close it (paper)", "action": "idea_close"}],
-                              ctx={"idea_id": i["id"]}, link="#heatmap", now=now, cfg=cfg))
+            out.append(
+                create(
+                    "idea_review",
+                    f"{i['id']}-{i['review_sent']}",
+                    f"Review your {i['symbol']} idea",
+                    f"Its review date came. Paper return {i.get('return_pct') if i.get('return_pct') is not None else '—'}%. "
+                    f"Thesis: {i['thesis'][:240]}",
+                    [
+                        {"id": "keep", "label": "Still valid", "style": "acc"},
+                        {"id": "close", "label": "Close it (paper)", "action": "idea_close"},
+                    ],
+                    ctx={"idea_id": i["id"]},
+                    link="#heatmap",
+                    now=now,
+                    cfg=cfg,
+                )
+            )
     return out
 
 
 def _tasks(now, snap, cfg):
     from . import tasks
+
     out = []
     for t in tasks.list_tasks():
         if not t.get("due") or t.get("done"):
@@ -233,30 +329,63 @@ def _tasks(now, snap, cfg):
         except ValueError:
             continue
         if now - due >= timedelta(hours=12):
-            out.append(create("task_stale", f"{t['id']}-{t['due']}", f"\"{t['title']}\" is overdue",
-                              f"It was due {due:%a %b %d, %I:%M %p}. Done, push it to tomorrow, or drop it?".replace(" 0", " "),
-                              [{"id": "done", "label": "Done", "action": "task", "style": "acc"}, {"id": "tomorrow", "label": "Tomorrow", "action": "task"},
-                               {"id": "drop", "label": "Drop it", "action": "task"}], ctx={"task_id": t["id"]}, now=now, cfg=cfg))
+            out.append(
+                create(
+                    "task_stale",
+                    f"{t['id']}-{t['due']}",
+                    f'"{t["title"]}" is overdue',
+                    f"It was due {due:%a %b %d, %I:%M %p}. Done, push it to tomorrow, or drop it?".replace(" 0", " "),
+                    [
+                        {"id": "done", "label": "Done", "action": "task", "style": "acc"},
+                        {"id": "tomorrow", "label": "Tomorrow", "action": "task"},
+                        {"id": "drop", "label": "Drop it", "action": "task"},
+                    ],
+                    ctx={"task_id": t["id"]},
+                    now=now,
+                    cfg=cfg,
+                )
+            )
     return out
 
 
 def _journal(now, snap, cfg):
     from . import journal
-    return [create("journal", sym, f"Why did you buy {sym}?", f"{sym} is a new position with no written thesis. Write down why you "
-                   "bought it and what would make you sell, so the dashboard can check it against earnings, filings and big moves.",
-                   [{"id": "write", "label": "Write it", "style": "acc"}, {"id": "skip", "label": "Skip", "action": "journal_skip"}],
-                   ctx={"symbol": sym}, link=f"#heatmap?journal={sym}", now=now, cfg=cfg) for sym in journal.missing()]
+
+    return [
+        create(
+            "journal",
+            sym,
+            f"Why did you buy {sym}?",
+            f"{sym} is a new position with no written thesis. Write down why you "
+            "bought it and what would make you sell, so the dashboard can check it against earnings, filings and big moves.",
+            [
+                {"id": "write", "label": "Write it", "style": "acc"},
+                {"id": "skip", "label": "Skip", "action": "journal_skip"},
+            ],
+            ctx={"symbol": sym},
+            link=f"#heatmap?journal={sym}",
+            now=now,
+            cfg=cfg,
+        )
+        for sym in journal.missing()
+    ]
 
 
 def _expire(now, snap):
     unread = {m.get("id") for m in snap.get("email", []) if m.get("unread")}
     from . import tasks
+
     open_tasks = {t["id"] for t in tasks.list_tasks()}
     for d in all_decisions("open", limit=500):
-        gone = (d["kind"] == "email_reply" and d["ctx"].get("email", {}).get("id") not in unread) or \
-               (d["kind"] == "task_stale" and d["ctx"].get("task_id") not in open_tasks)
+        gone = (d["kind"] == "email_reply" and d["ctx"].get("email", {}).get("id") not in unread) or (
+            d["kind"] == "task_stale" and d["ctx"].get("task_id") not in open_tasks
+        )
         if gone or d.get("expires", "9") < now.isoformat():
-            d.update(status="expired", decided=now.isoformat(timespec="seconds"), result="Handled elsewhere" if gone else "Expired")
+            d.update(
+                status="expired",
+                decided=now.isoformat(timespec="seconds"),
+                result="Handled elsewhere" if gone else "Expired",
+            )
             save(d)
 
 
@@ -308,27 +437,35 @@ def _page(body, code=200):
 def decide_page(t: str = "", request: Request = None):
     """Opened from a Discord/phone link: shows the decision and a confirm button (nothing happens on GET)."""
     from . import alerts
+
     if _is_bot(request):
         return HTMLResponse("<p>Open this link in a browser.</p>")
     p = alerts.verify(t or "")
     if not p:
-        return _page('<h1>Link expired</h1><p>Open the dashboard to decide.</p><a class="b" href="../">Open dashboard</a>', 400)
+        return _page(
+            '<h1>Link expired</h1><p>Open the dashboard to decide.</p><a class="b" href="../">Open dashboard</a>', 400
+        )
     try:
         d = get(p["d"])
     except Exception:
         return _page("<h1>Not found</h1><p>This decision is gone.</p>", 404)
     o = next((x for x in d["options"] if x["id"] == p["o"]), None)
     if d["status"] != "open" or not o:
-        return _page(f'<div class="k">{escape(d["kind"])}</div><h1>{escape(d["title"])}</h1><p>Already {escape(d["status"])}: '
-                     f'{escape(str(d.get("result") or ""))}</p><a class="b" href="../">Open dashboard</a>')
-    return _page(f'<div class="k">Decision</div><h1>{escape(d["title"])}</h1><p>{escape(d["why"])}</p>'
-                 f'<form method="post"><input type="hidden" name="t" value="{escape(t)}"><button class="acc">{escape(o["label"])}</button></form>'
-                 f'<a class="b" href="../">Open dashboard instead</a>')
+        return _page(
+            f'<div class="k">{escape(d["kind"])}</div><h1>{escape(d["title"])}</h1><p>Already {escape(d["status"])}: '
+            f'{escape(str(d.get("result") or ""))}</p><a class="b" href="../">Open dashboard</a>'
+        )
+    return _page(
+        f'<div class="k">Decision</div><h1>{escape(d["title"])}</h1><p>{escape(d["why"])}</p>'
+        f'<form method="post"><input type="hidden" name="t" value="{escape(t)}"><button class="acc">{escape(o["label"])}</button></form>'
+        f'<a class="b" href="../">Open dashboard instead</a>'
+    )
 
 
 @router.post("/a/decide", include_in_schema=False)
 def decide_post(t: str = Form("")):
     from . import alerts
+
     p = alerts.verify(t or "")
     if not p:
         return _page("<h1>Link expired</h1>", 400)
@@ -337,5 +474,7 @@ def decide_post(t: str = Form("")):
     except (KeyError, ValueError) as e:
         return _page(f'<h1>Couldn\'t do that</h1><p class="bad">{escape(str(e))}</p>', 400)
     cls = "ok" if d["status"] == "done" else "bad"
-    return _page(f'<div class="k">Decision</div><h1>{escape(d["title"])}</h1><p class="{cls}">{escape(str(d.get("result") or d["status"]))}</p>'
-                 f'<a class="b" href="../">Open dashboard</a>')
+    return _page(
+        f'<div class="k">Decision</div><h1>{escape(d["title"])}</h1><p class="{cls}">{escape(str(d.get("result") or d["status"]))}</p>'
+        f'<a class="b" href="../">Open dashboard</a>'
+    )

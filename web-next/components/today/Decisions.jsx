@@ -16,7 +16,10 @@ export default function Decisions() {
   const [busy, setBusy] = useState(null);
   const [done, setDone] = useState(false);
   const [msg, setMsg] = useState({});
-  const load = () => api(`/api/decisions?status=${done ? "all" : "open"}&limit=20`).then(setD).catch(() => {});
+  const load = () =>
+    api(`/api/decisions?status=${done ? "all" : "open"}&limit=20`)
+      .then(setD)
+      .catch(() => {});
   useEffect(() => {
     load();
     const t = setInterval(load, 30000);
@@ -24,7 +27,12 @@ export default function Decisions() {
   }, [done]);
 
   const pick = async (x, o) => {
-    if (x.kind === "selfedit" && o.id === "apply" && !confirm("Apply this change to the dashboard? It rebuilds the page and may restart the server.")) return;
+    if (
+      x.kind === "selfedit" &&
+      o.id === "apply" &&
+      !confirm("Apply this change to the dashboard? It rebuilds the page and may restart the server.")
+    )
+      return;
     setBusy(`${x.id}:${o.id}`);
     try {
       const r = await api(`/api/decisions/${x.id}`, "POST", { option: o.id });
@@ -36,7 +44,8 @@ export default function Decisions() {
     setBusy(null);
     load();
   };
-  const linkFor = (x) => (x.link && /^https?:/.test(x.link) ? x.link : x.link ? rel("/" + x.link.replace(/^\//, "")) : null);
+  const linkFor = (x) =>
+    x.link && /^https?:/.test(x.link) ? x.link : x.link ? rel("/" + x.link.replace(/^\//, "")) : null;
 
   const items = d?.decisions || [];
   return (
@@ -45,7 +54,9 @@ export default function Decisions() {
         <span className="ic">◆</span>Decisions
         {!!d?.open && <span className="pill acc">{d.open}</span>}
         <span className="r">
-          <button className="link" onClick={() => setDone(!done)}>{done ? "open only" : "history"}</button>
+          <button className="link" onClick={() => setDone(!done)}>
+            {done ? "open only" : "history"}
+          </button>
         </span>
       </h2>
       {!d && <div className="skel" />}
@@ -55,20 +66,33 @@ export default function Decisions() {
           <span className="dec-ic">{ICON[x.kind] || "•"}</span>
           <div className="dec-b">
             <div className="dec-t">
-              {linkFor(x) ? <a href={linkFor(x)} target={/^https?:/.test(x.link || "") ? "_blank" : undefined} rel="noreferrer">{x.title}</a> : x.title}
+              {linkFor(x) ? (
+                <a href={linkFor(x)} target={/^https?:/.test(x.link || "") ? "_blank" : undefined} rel="noreferrer">
+                  {x.title}
+                </a>
+              ) : (
+                x.title
+              )}
               <span className="dim s"> · {ago(x.created)}</span>
             </div>
             <div className="dim s dec-why">{x.why}</div>
             {x.status === "open" ? (
               <div className="dec-o">
                 {x.options.map((o) => (
-                  <button key={o.id} className={`btn sm ${o.style === "acc" ? "acc" : ""}`} disabled={!!busy} onClick={() => pick(x, o)}>
+                  <button
+                    key={o.id}
+                    className={`btn sm ${o.style === "acc" ? "acc" : ""}`}
+                    disabled={!!busy}
+                    onClick={() => pick(x, o)}
+                  >
                     {busy === `${x.id}:${o.id}` ? "…" : o.label}
                   </button>
                 ))}
               </div>
             ) : (
-              <div className={`s ${x.status === "failed" ? "down" : "dim"}`}>{x.status}: {x.result}</div>
+              <div className={`s ${x.status === "failed" ? "down" : "dim"}`}>
+                {x.status}: {x.result}
+              </div>
             )}
             {msg[x.id] && x.status === "open" && <div className="s dim">{msg[x.id]}</div>}
           </div>

@@ -5,12 +5,13 @@ dashboard responsive and avoids precalculating a huge batch of unused series.
 """
 
 from __future__ import annotations
-from typing import Dict, Iterable
+
+from collections.abc import Iterable
+
 import numpy as np
 import pandas as pd
 
-
-INDICATOR_SPECS: Dict[str, dict] = {
+INDICATOR_SPECS: dict[str, dict] = {
     "sma20": {"label": "SMA 20", "pane": "overlay", "color": "#6366f1"},
     "sma50": {"label": "SMA 50", "pane": "overlay", "color": "#f59e0b"},
     "sma100": {"label": "SMA 100", "pane": "overlay", "color": "#a855f7"},

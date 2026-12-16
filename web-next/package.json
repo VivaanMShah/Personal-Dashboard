@@ -3,12 +3,17 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
-    "build": "next build"
+    "build": "next build",
+    "format": "prettier --write app components scripts",
+    "format:check": "prettier --check app components scripts"
   },
   "dependencies": {
     "lightweight-charts": "5.0.9",
     "next": "15.5.4",
     "react": "19.1.1",
     "react-dom": "19.1.1"
+  },
+  "devDependencies": {
+    "prettier": "3.10.3"
   }
 }

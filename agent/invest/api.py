@@ -14,21 +14,25 @@ POST /api/jobs                     start a Hermes job (research, earnings_previe
 """
 
 import threading
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from .. import breaking
-from ..hermes import jobs
-from .. import alerts
-from . import market, ideas, loop
 
+from .. import alerts, breaking
+from ..hermes import jobs
+from . import ideas, loop, market
 
 router = APIRouter()
 
 
 @router.get("/api/invest/status")
 def status():
-    return {"loop": {k: {kk: vv for kk, vv in v.items() if kk != "at_ts"} for k, v in loop.STATUS.items()},
-            "jobs": jobs.status(), "universe": market.universe(), "holdings": market.holdings()}
+    return {
+        "loop": {k: {kk: vv for kk, vv in v.items() if kk != "at_ts"} for k, v in loop.STATUS.items()},
+        "jobs": jobs.status(),
+        "universe": market.universe(),
+        "holdings": market.holdings(),
+    }
 
 
 @router.get("/api/invest/news")
@@ -37,14 +41,40 @@ def news(symbol: str = ""):
     rows = [i for i in breaking.get()["items"] if i.get("tickers")]
     if symbol:
         rows = [i for i in rows if symbol.upper() in i["tickers"]]
-    return {"items": [{**{k: i.get(k) for k in ("id", "title", "why", "score", "found", "tickers", "link", "permalink", "sub", "confirmed", "cat")},
-                       "held": [t for t in i["tickers"] if t in held]} for i in rows[:40]]}
+    return {
+        "items": [
+            {
+                **{
+                    k: i.get(k)
+                    for k in (
+                        "id",
+                        "title",
+                        "why",
+                        "score",
+                        "found",
+                        "tickers",
+                        "link",
+                        "permalink",
+                        "sub",
+                        "confirmed",
+                        "cat",
+                    )
+                },
+                "held": [t for t in i["tickers"] if t in held],
+            }
+            for i in rows[:40]
+        ]
+    }
 
 
 @router.get("/api/invest/events")
 def events_list(days: int = 45):
     d = market.read(market.EVENTS, {})
-    return {"items": market.upcoming(min(max(days, 1), 120)), "checked": d.get("checked"), "errors": d.get("errors", [])}
+    return {
+        "items": market.upcoming(min(max(days, 1), 120)),
+        "checked": d.get("checked"),
+        "errors": d.get("errors", []),
+    }
 
 
 @router.get("/api/invest/filings")
@@ -62,8 +92,12 @@ def risk_get():
     return market.read(ideas.RISK, {})
 
 
-RUNNERS = {"screens": lambda: market.refresh_screens(), "risk": lambda: ideas.refresh(),
-           "filings": lambda: market.refresh_filings(), "events": lambda: market.refresh_events(force=True)}
+RUNNERS = {
+    "screens": lambda: market.refresh_screens(),
+    "risk": lambda: ideas.refresh(),
+    "filings": lambda: market.refresh_filings(),
+    "events": lambda: market.refresh_events(force=True),
+}
 
 
 @router.post("/api/invest/refresh/{what}")
@@ -132,7 +166,10 @@ class AlertIn(BaseModel):
 
 @router.get("/api/alerts/custom")
 def custom_list():
-    return {"items": list(reversed(alerts.all_alerts())), "text": {a["id"]: alerts.describe(a) for a in alerts.all_alerts()}}
+    return {
+        "items": list(reversed(alerts.all_alerts())),
+        "text": {a["id"]: alerts.describe(a) for a in alerts.all_alerts()},
+    }
 
 
 @router.post("/api/alerts/custom")
@@ -191,6 +228,7 @@ def job_start(j: JobIn):
     sym = ""
     if j.kind in ("research", "earnings_preview", "earnings_recap"):
         from ..markets import clean_symbol
+
         try:
             sym = clean_symbol(j.symbol)
         except ValueError as e:

@@ -7,7 +7,11 @@ import PriceChart, { RANGES } from "./PriceChart";
 import { HM_DEFAULTS, fmtNum, fmtPct, fmtVol } from "./lib";
 
 let catalogCache = null;
-const loadCatalog = () => (catalogCache ||= api("/api/heatmap/indicators").catch((e) => { catalogCache = null; throw e; }));
+const loadCatalog = () =>
+  (catalogCache ||= api("/api/heatmap/indicators").catch((e) => {
+    catalogCache = null;
+    throw e;
+  }));
 
 function Stat({ k, v, cls, sub }) {
   return (
@@ -37,7 +41,11 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
   const selected = hm.indicators || catalog?.defaults || [];
   const open = !!symbol;
 
-  useEffect(() => { loadCatalog().then(setCatalog).catch(() => {}); }, []);
+  useEffect(() => {
+    loadCatalog()
+      .then(setCatalog)
+      .catch(() => {});
+  }, []);
 
   // fetch history when the stock or the indicator set changes; keep the old chart up while loading
   useEffect(() => {
@@ -49,10 +57,18 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
       .then((d) => live && setData(d))
       .catch((e) => live && (setErr(e.message), setData(null)))
       .finally(() => live && setLoading(false));
-    return () => { live = false; };
+    return () => {
+      live = false;
+    };
   }, [symbol, catalog, selected.join(",")]);
 
-  useEffect(() => { if (!symbol) { setData(null); setPickInd(false); } setHover(null); }, [symbol]);
+  useEffect(() => {
+    if (!symbol) {
+      setData(null);
+      setPickInd(false);
+    }
+    setHover(null);
+  }, [symbol]);
 
   // Esc closes, ←/→ step through the heatmap's tiles
   const idx = order.indexOf(symbol);
@@ -72,9 +88,14 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
     setListBusy(name);
     try {
       const cur = (await api("/api/market/lists")).lists;
-      const next = cur.map((l) => l.name !== name ? l : {
-        ...l, symbols: l.symbols.includes(symbol) ? l.symbols.filter((s) => s !== symbol) : [...l.symbols, symbol],
-      });
+      const next = cur.map((l) =>
+        l.name !== name
+          ? l
+          : {
+              ...l,
+              symbols: l.symbols.includes(symbol) ? l.symbols.filter((s) => s !== symbol) : [...l.symbols, symbol],
+            },
+      );
       await api("/api/market/lists", "PUT", { lists: next });
       onListsChanged();
     } catch (e) {
@@ -84,7 +105,8 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
     }
   };
 
-  const toggleInd = (k) => setHm({ indicators: selected.includes(k) ? selected.filter((x) => x !== k) : [...selected, k] });
+  const toggleInd = (k) =>
+    setHm({ indicators: selected.includes(k) ? selected.filter((x) => x !== k) : [...selected, k] });
 
   const s = data?.symbol === symbol ? data.stats : null;
   const shown = hover && s ? hover : null; // crosshair readout replaces the headline price
@@ -95,7 +117,11 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
   return (
     <>
       <div className={`cz-veil ${open ? "open" : ""}`} onClick={onClose} />
-      <aside className={`sp-panel ${open ? "open" : ""}`} aria-hidden={!open} aria-label={symbol ? `${symbol} details` : undefined}>
+      <aside
+        className={`sp-panel ${open ? "open" : ""}`}
+        aria-hidden={!open}
+        aria-label={symbol ? `${symbol} details` : undefined}
+      >
         <header className="sp-head">
           <div style={{ minWidth: 0 }}>
             <div className="sp-sym">
@@ -106,15 +132,36 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
           </div>
           <span style={{ flex: 1 }} />
           <div className="sp-nav">
-            <button className="cz-b" disabled={idx <= 0} onClick={() => onNav(order[idx - 1])} title="Previous tile (←)">‹</button>
-            <button className="cz-b" disabled={idx < 0 || idx >= order.length - 1} onClick={() => onNav(order[idx + 1])} title="Next tile (→)">›</button>
-            <button className="cz-b" onClick={onClose} title="Close (Esc)">✕</button>
+            <button
+              className="cz-b"
+              disabled={idx <= 0}
+              onClick={() => onNav(order[idx - 1])}
+              title="Previous tile (←)"
+            >
+              ‹
+            </button>
+            <button
+              className="cz-b"
+              disabled={idx < 0 || idx >= order.length - 1}
+              onClick={() => onNav(order[idx + 1])}
+              title="Next tile (→)"
+            >
+              ›
+            </button>
+            <button className="cz-b" onClick={onClose} title="Close (Esc)">
+              ✕
+            </button>
           </div>
         </header>
 
         <div className="sp-body">
           {err && <div className="empty">{err}</div>}
-          {!s && !err && <><div className="skel" style={{ height: 56 }} /><div className="skel" style={{ height: 380 }} /></>}
+          {!s && !err && (
+            <>
+              <div className="skel" style={{ height: 56 }} />
+              <div className="skel" style={{ height: 380 }} />
+            </>
+          )}
 
           {s && (
             <>
@@ -123,14 +170,21 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
                   <>
                     <span className="big mono">{fmtNum(shown.close)}</span>
                     <span className="dim mono sp-ohlc">
-                      {fmtDate(shown.time + "T12:00")} · O {fmtNum(shown.open)} H {fmtNum(shown.high)} L {fmtNum(shown.low)} · Vol {fmtVol(shown.volume)}
+                      {fmtDate(shown.time + "T12:00")} · O {fmtNum(shown.open)} H {fmtNum(shown.high)} L{" "}
+                      {fmtNum(shown.low)} · Vol {fmtVol(shown.volume)}
                     </span>
                   </>
                 ) : (
                   <>
                     <span className="big mono">{fmtNum(s.price)}</span>
-                    <span className={`chg ${sign(s.change)}`}>{s.change >= 0 ? "+" : ""}{fmtNum(s.change)} ({fmtPct(s.change_pct)})</span>
-                    <span className="dim">as of {fmtDate(s.asof + "T12:00")}{loading ? " · updating…" : ""}</span>
+                    <span className={`chg ${sign(s.change)}`}>
+                      {s.change >= 0 ? "+" : ""}
+                      {fmtNum(s.change)} ({fmtPct(s.change_pct)})
+                    </span>
+                    <span className="dim">
+                      as of {fmtDate(s.asof + "T12:00")}
+                      {loading ? " · updating…" : ""}
+                    </span>
                   </>
                 )}
               </div>
@@ -140,8 +194,13 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
                 {lists.map((l) => {
                   const on = l.symbols.includes(symbol);
                   return (
-                    <button key={l.name} className={`hm-chip ${on ? "on" : ""}`} disabled={!!listBusy} onClick={() => toggleList(l.name)}
-                      title={on ? `Remove from ${l.name}` : `Add to ${l.name}`}>
+                    <button
+                      key={l.name}
+                      className={`hm-chip ${on ? "on" : ""}`}
+                      disabled={!!listBusy}
+                      onClick={() => toggleList(l.name)}
+                      title={on ? `Remove from ${l.name}` : `Add to ${l.name}`}
+                    >
                       {listBusy === l.name ? "…" : on ? "✓" : "+"} {l.name}
                     </button>
                   );
@@ -150,10 +209,18 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
 
               <div className="sp-bar">
                 <div className="seg">
-                  {Object.keys(RANGES).map((r) => <button key={r} className={hm.range === r ? "on" : ""} onClick={() => setHm({ range: r })}>{r}</button>)}
+                  {Object.keys(RANGES).map((r) => (
+                    <button key={r} className={hm.range === r ? "on" : ""} onClick={() => setHm({ range: r })}>
+                      {r}
+                    </button>
+                  ))}
                 </div>
                 <span style={{ flex: 1 }} />
-                <button className={`btn sm ${pickInd ? "acc" : ""}`} onClick={() => setPickInd((x) => !x)} aria-expanded={pickInd}>
+                <button
+                  className={`btn sm ${pickInd ? "acc" : ""}`}
+                  onClick={() => setPickInd((x) => !x)}
+                  aria-expanded={pickInd}
+                >
                   Indicators <span className="mono">{selected.length}</span>
                 </button>
               </div>
@@ -165,14 +232,21 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
                       <div className="cz-sub">{g.label}</div>
                       <div className="sp-ind-row">
                         {g.items.map((k) => (
-                          <button key={k} className={`sp-ind-chip ${selected.includes(k) ? "on" : ""}`} onClick={() => toggleInd(k)}>
-                            <i style={{ background: catalog.specs[k].color }} />{catalog.specs[k].label}
+                          <button
+                            key={k}
+                            className={`sp-ind-chip ${selected.includes(k) ? "on" : ""}`}
+                            onClick={() => toggleInd(k)}
+                          >
+                            <i style={{ background: catalog.specs[k].color }} />
+                            {catalog.specs[k].label}
                           </button>
                         ))}
                       </div>
                     </div>
                   ))}
-                  <button className="btn sm" onClick={() => setHm({ indicators: null })}>Reset to defaults</button>
+                  <button className="btn sm" onClick={() => setHm({ indicators: null })}>
+                    Reset to defaults
+                  </button>
                 </div>
               )}
 
@@ -180,7 +254,9 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
                 <div className="sp-legend">
                   {legend.map(([k, i]) => (
                     <button key={k} title={`Remove ${i.label}`} onClick={() => toggleInd(k)}>
-                      <i style={{ background: i.color }} />{i.label}<span>✕</span>
+                      <i style={{ background: i.color }} />
+                      {i.label}
+                      <span>✕</span>
                     </button>
                   ))}
                 </div>
@@ -192,12 +268,27 @@ export default function StockPanel({ symbol, onClose, lists, order, onNav, onLis
                 <Stat k="Open" v={fmtNum(s.open)} />
                 <Stat k="Day range" v={`${fmtNum(s.low)} – ${fmtNum(s.high)}`} />
                 <Stat k="Prev close" v={fmtNum(s.prev_close)} />
-                <Stat k="Volume" v={fmtVol(s.volume)} sub={s.avg_volume ? `${Math.round((s.volume / s.avg_volume) * 100)}% of 30d avg` : ""} />
+                <Stat
+                  k="Volume"
+                  v={fmtVol(s.volume)}
+                  sub={s.avg_volume ? `${Math.round((s.volume / s.avg_volume) * 100)}% of 30d avg` : ""}
+                />
                 <div className="sp-stat wide">
                   <div className="k">52-week range</div>
-                  <div className="hm-range"><span className="mono">{fmtNum(s.low_52w)}</span><i><b style={{ left: `${rangePos}%` }} /></i><span className="mono">{fmtNum(s.high_52w)}</span></div>
+                  <div className="hm-range">
+                    <span className="mono">{fmtNum(s.low_52w)}</span>
+                    <i>
+                      <b style={{ left: `${rangePos}%` }} />
+                    </i>
+                    <span className="mono">{fmtNum(s.high_52w)}</span>
+                  </div>
                 </div>
-                <Stat k="RSI 14" v={s.rsi14 ?? "—"} sub={rsiNote} cls={rsiNote === "overbought" ? "down" : rsiNote === "oversold" ? "up" : ""} />
+                <Stat
+                  k="RSI 14"
+                  v={s.rsi14 ?? "—"}
+                  sub={rsiNote}
+                  cls={rsiNote === "overbought" ? "down" : rsiNote === "oversold" ? "up" : ""}
+                />
                 <Stat k="vs SMA 50" v={fmtPct(s.vs_sma50)} cls={sign(s.vs_sma50)} />
                 <Stat k="vs SMA 200" v={fmtPct(s.vs_sma200)} cls={sign(s.vs_sma200)} />
                 <Stat k="YTD" v={fmtPct(s.chg_ytd)} cls={sign(s.chg_ytd)} />

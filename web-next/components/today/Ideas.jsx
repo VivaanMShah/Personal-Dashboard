@@ -21,8 +21,19 @@ function when(due) {
 }
 
 function preview(a) {
-  if (a.type === "add_task") return <>Adds <b>“{a.title}”</b> · {when(a.due)}{a.priority === 1 ? " · high priority" : ""}</>;
-  if (a.type === "reschedule") return <>Moves task #{a.id} to {when(a.due)}</>;
+  if (a.type === "add_task")
+    return (
+      <>
+        Adds <b>“{a.title}”</b> · {when(a.due)}
+        {a.priority === 1 ? " · high priority" : ""}
+      </>
+    );
+  if (a.type === "reschedule")
+    return (
+      <>
+        Moves task #{a.id} to {when(a.due)}
+      </>
+    );
   if (a.type === "complete_task") return <>Marks task #{a.id} done</>;
   return null;
 }
@@ -55,13 +66,18 @@ export default function Ideas({ reload, embedded = false, skip = [] }) {
       .catch((e) => setErr(e.message))
       .finally(() => setBusy(false));
   };
-  useEffect(() => { load(false); }, []);
+  useEffect(() => {
+    load(false);
+  }, []);
 
-  const hide = (text) => setHidden((h) => {
-    const n = new Set(h).add(text);
-    try { localStorage.setItem(HIDE_KEY, JSON.stringify({ at: data?.at, texts: [...n] })); } catch {}
-    return n;
-  });
+  const hide = (text) =>
+    setHidden((h) => {
+      const n = new Set(h).add(text);
+      try {
+        localStorage.setItem(HIDE_KEY, JSON.stringify({ at: data?.at, texts: [...n] }));
+      } catch {}
+      return n;
+    });
   const accept = async (i) => {
     setDoing(i);
     try {
@@ -76,7 +92,8 @@ export default function Ideas({ reload, embedded = false, skip = [] }) {
   };
 
   // ideas about work you've already finished aren't useful any more
-  const stale = (it) => !it.done && skip.some((t) => t && [it.title, it.text, it.action?.title].some((x) => (x || "").includes(t)));
+  const stale = (it) =>
+    !it.done && skip.some((t) => t && [it.title, it.text, it.action?.title].some((x) => (x || "").includes(t)));
   const items = (data?.items || []).map((it, i) => ({ ...it, i })).filter((it) => !hidden.has(it.text) && !stale(it));
   const src = data?.source;
 
@@ -87,14 +104,18 @@ export default function Ideas({ reload, embedded = false, skip = [] }) {
       <H className={embedded ? "bf-h" : undefined}>
         <span className={embedded ? "bf-ic" : "ic"}>⚡</span>Ideas
         <span className="r" title={src ? `${src.model}${data?.at ? ` · ${ago(data.at)}` : ""}` : ""}>
-          <button className="cz-b" onClick={() => load(true)} disabled={busy} title="New ideas">{busy ? <span className="spin" /> : "↻"}</button>
+          <button className="cz-b" onClick={() => load(true)} disabled={busy} title="New ideas">
+            {busy ? <span className="spin" /> : "↻"}
+          </button>
         </span>
       </H>
 
       {err && <div className="empty">Couldn't get ideas: {err}</div>}
       {busy && !data && (
         <div className="idea-loading">
-          {[0, 1, 2].map((k) => <div key={k} className="skel" style={{ height: 64 }} />)}
+          {[0, 1, 2].map((k) => (
+            <div key={k} className="skel" style={{ height: 64 }} />
+          ))}
         </div>
       )}
 
@@ -103,26 +124,33 @@ export default function Ideas({ reload, embedded = false, skip = [] }) {
           const k = KIND[it.kind] || KIND.next;
           return (
             <div key={it.i} className={`idea ${it.done ? "done" : ""}`} style={{ "--k": k.color }}>
-              <span className="idea-ic" title={k.label}>{it.done ? "✓" : k.icon}</span>
+              <span className="idea-ic" title={k.label}>
+                {it.done ? "✓" : k.icon}
+              </span>
               <div className="idea-b">
                 {it.title ? <b title={it.text}>{it.title}</b> : <p>{it.text}</p>}
                 {it.done ? (
                   <div className="idea-ok">{it.done}</div>
-                ) : it.action && (
-                  <div className="idea-act">
-                    <button className="btn sm acc" onClick={() => accept(it.i)} disabled={doing === it.i}>
-                      {doing === it.i ? "Adding…" : it.action.type === "add_task" ? "Add to Notion" : "Do it"}
-                    </button>
-                  </div>
+                ) : (
+                  it.action && (
+                    <div className="idea-act">
+                      <button className="btn sm acc" onClick={() => accept(it.i)} disabled={doing === it.i}>
+                        {doing === it.i ? "Adding…" : it.action.type === "add_task" ? "Add to Notion" : "Do it"}
+                      </button>
+                    </div>
+                  )
                 )}
               </div>
-              {!it.done && <button className="idea-x" onClick={() => hide(it.text)} title="Not useful: hide">✕</button>}
+              {!it.done && (
+                <button className="idea-x" onClick={() => hide(it.text)} title="Not useful: hide">
+                  ✕
+                </button>
+              )}
             </div>
           );
         })}
         {data && !items.length && !busy && <div className="empty">All caught up.</div>}
       </div>
-
     </Wrap>
   );
 }

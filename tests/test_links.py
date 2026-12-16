@@ -1,8 +1,6 @@
-
 import pytest
 
-from agent import tasks
-from agent import alerts
+from agent import alerts, tasks
 
 
 @pytest.fixture(autouse=True)

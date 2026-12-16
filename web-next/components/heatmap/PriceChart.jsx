@@ -2,14 +2,27 @@
 // Candlestick chart with indicator overlays and panes (lightweight-charts), for the stock panel.
 import { useEffect, useRef, useState } from "react";
 import {
-  CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  HistogramSeries,
+  LineSeries,
+  LineStyle,
+  createChart,
+  createSeriesMarkers,
 } from "lightweight-charts";
 
 const RANGES = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12, "2Y": 24 };
 const SECOND = ["#f59e0b", "#94a3b8", "#22c55e"]; // 2nd/3rd/4th line of a multi-line indicator
 const SAME_COLOR = new Set(["bbands", "donchian"]);
 
-const alpha = (hex, a) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex + Math.round(a * 255).toString(16).padStart(2, "0") : hex);
+const alpha = (hex, a) =>
+  /^#[0-9a-f]{6}$/i.test(hex)
+    ? hex +
+      Math.round(a * 255)
+        .toString(16)
+        .padStart(2, "0")
+    : hex;
 
 function monthsBack(last, n) {
   const d = new Date(last + "T00:00:00");
@@ -26,7 +39,10 @@ function useThemeKey() {
     mq.addEventListener("change", bump);
     const mo = new MutationObserver(bump);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
-    return () => { mq.removeEventListener("change", bump); mo.disconnect(); };
+    return () => {
+      mq.removeEventListener("change", bump);
+      mo.disconnect();
+    };
   }, []);
   return k;
 }
@@ -43,13 +59,20 @@ export default function PriceChart({ data, range, onHover, markers, lines, compa
     if (!el || !data?.candles?.length) return;
     const css = getComputedStyle(document.documentElement);
     const v = (n) => css.getPropertyValue(n).trim();
-    const up = v("--up"), down = v("--down"), line = v("--line"), dim = v("--dim"), faint = v("--faint");
+    const up = v("--up"),
+      down = v("--down"),
+      line = v("--line"),
+      dim = v("--dim"),
+      faint = v("--faint");
 
     const chart = createChart(el, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: "transparent" }, textColor: dim, fontSize: 11,
-        fontFamily: "Inter, system-ui, sans-serif", attributionLogo: false,
+        background: { type: ColorType.Solid, color: "transparent" },
+        textColor: dim,
+        fontSize: 11,
+        fontFamily: "Inter, system-ui, sans-serif",
+        attributionLogo: false,
         panes: { separatorColor: line, separatorHoverColor: v("--line-2"), enableResize: true },
       },
       grid: { vertLines: { color: line }, horzLines: { color: line } },
@@ -60,29 +83,59 @@ export default function PriceChart({ data, range, onHover, markers, lines, compa
     chartRef.current = chart;
     const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
 
-    const candles = chart.addSeries(CandlestickSeries, {
-      upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false,
-    }, 0);
+    const candles = chart.addSeries(
+      CandlestickSeries,
+      {
+        upColor: up,
+        downColor: down,
+        wickUpColor: up,
+        wickDownColor: down,
+        borderVisible: false,
+      },
+      0,
+    );
     candles.setData(data.candles.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
     // research studio: dated events on the chart (N news, F filing, E event, J your thesis, I paper idea) and price lines
     if (markers?.length) {
-      const first = data.candles[0].time, last = data.candles[data.candles.length - 1].time;
+      const first = data.candles[0].time,
+        last = data.candles[data.candles.length - 1].time;
       const days = data.candles.map((c) => c.time);
       const snap = (d) => days.find((x) => x >= d) || null; // weekends/holidays -> next trading day
       const col = { N: v("--acc"), F: v("--warn") || "#d97706", E: v("--dim"), J: v("--up"), I: v("--up") };
-      const ms = markers.filter((m) => m.time >= first && m.time <= last).map((m) => ({ ...m, time: snap(m.time) })).filter((m) => m.time);
+      const ms = markers
+        .filter((m) => m.time >= first && m.time <= last)
+        .map((m) => ({ ...m, time: snap(m.time) }))
+        .filter((m) => m.time);
       const seen = new Set();
-      createSeriesMarkers(candles, ms.filter((m) => !seen.has(m.time + m.kind) && seen.add(m.time + m.kind)).map((m) => ({
-        time: m.time, position: m.kind === "E" ? "belowBar" : "aboveBar", shape: m.kind === "J" || m.kind === "I" ? "arrowUp" : "circle",
-        color: col[m.kind] || dim, text: m.kind, size: 1,
-      })));
+      createSeriesMarkers(
+        candles,
+        ms
+          .filter((m) => !seen.has(m.time + m.kind) && seen.add(m.time + m.kind))
+          .map((m) => ({
+            time: m.time,
+            position: m.kind === "E" ? "belowBar" : "aboveBar",
+            shape: m.kind === "J" || m.kind === "I" ? "arrowUp" : "circle",
+            color: col[m.kind] || dim,
+            text: m.kind,
+            size: 1,
+          })),
+      );
     }
     for (const l of lines || []) {
-      candles.createPriceLine({ price: l.price, color: l.color || faint, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: l.title || "" });
+      candles.createPriceLine({
+        price: l.price,
+        color: l.color || faint,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: l.title || "",
+      });
     }
 
     const vol = chart.addSeries(HistogramSeries, { ...quiet, priceFormat: { type: "volume" } }, 1);
-    vol.setData(data.candles.map((c) => ({ time: c.time, value: c.volume, color: alpha(c.close >= c.open ? up : down, 0.45) })));
+    vol.setData(
+      data.candles.map((c) => ({ time: c.time, value: c.volume, color: alpha(c.close >= c.open ? up : down, 0.45) })),
+    );
 
     let pane = 2;
     for (const [key, ind] of Object.entries(data.indicators)) {
@@ -95,19 +148,33 @@ export default function PriceChart({ data, range, onHover, markers, lines, compa
           s = chart.addSeries(HistogramSeries, quiet, p);
           s.setData(ln.data.map((d) => ({ ...d, color: alpha(d.value >= 0 ? up : down, 0.5) })));
         } else {
-          s = chart.addSeries(LineSeries, {
-            ...quiet, color, lineWidth: 1.5,
-            // lines drawn over the price (SMA 200, VWAP...) shouldn't stretch the axis away from the candles
-            ...(p === 0 ? { autoscaleInfoProvider: () => null } : {}),
-            lineStyle: ln.style === "dash" ? LineStyle.Dashed : LineStyle.Solid,
-            ...(ln.style === "dots" ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.5 } : {}),
-          }, p);
+          s = chart.addSeries(
+            LineSeries,
+            {
+              ...quiet,
+              color,
+              lineWidth: 1.5,
+              // lines drawn over the price (SMA 200, VWAP...) shouldn't stretch the axis away from the candles
+              ...(p === 0 ? { autoscaleInfoProvider: () => null } : {}),
+              lineStyle: ln.style === "dash" ? LineStyle.Dashed : LineStyle.Solid,
+              ...(ln.style === "dots"
+                ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.5 }
+                : {}),
+            },
+            p,
+          );
           s.setData(ln.data);
         }
         first = first || s;
       });
       for (const lv of ind.levels || []) {
-        first?.createPriceLine({ price: lv, color: faint, lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false });
+        first?.createPriceLine({
+          price: lv,
+          color: faint,
+          lineWidth: 1,
+          lineStyle: LineStyle.Dotted,
+          axisLabelVisible: false,
+        });
       }
     }
 
@@ -118,12 +185,20 @@ export default function PriceChart({ data, range, onHover, markers, lines, compa
 
     const byTime = new Map(data.candles.map((c) => [c.time, c]));
     // the chart hands times back as "YYYY-MM-DD", {year, month, day} or a UTC timestamp depending on version
-    const key = (t) => typeof t === "string" ? t
-      : typeof t === "number" ? new Date(t * 1000).toISOString().slice(0, 10)
-      : t ? `${t.year}-${String(t.month).padStart(2, "0")}-${String(t.day).padStart(2, "0")}` : null;
+    const key = (t) =>
+      typeof t === "string"
+        ? t
+        : typeof t === "number"
+          ? new Date(t * 1000).toISOString().slice(0, 10)
+          : t
+            ? `${t.year}-${String(t.month).padStart(2, "0")}-${String(t.day).padStart(2, "0")}`
+            : null;
     chart.subscribeCrosshairMove((p) => onHover?.(byTime.get(key(p.time)) || null));
 
-    return () => { chart.remove(); chartRef.current = null; };
+    return () => {
+      chart.remove();
+      chartRef.current = null;
+    };
   }, [data, theme, markers, lines]);
 
   useEffect(() => {
@@ -147,7 +222,10 @@ export { RANGES };
 export function Spark({ data, height = 32 }) {
   const pts = (data || []).filter((v) => v != null);
   if (pts.length < 2) return null;
-  const W = 100, min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
+  const W = 100,
+    min = Math.min(...pts),
+    max = Math.max(...pts),
+    span = max - min || 1;
   const xy = pts.map((v, i) => [(i / (pts.length - 1)) * W, height - 2 - ((v - min) / span) * (height - 4)]);
   const d = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
   const up = pts[pts.length - 1] >= pts[0];

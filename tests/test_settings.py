@@ -1,4 +1,5 @@
 """Settings page: secrets stay in, bad values are refused, and config.toml always still loads."""
+
 import tomllib
 
 import pytest
@@ -7,7 +8,7 @@ from fastapi import HTTPException
 
 from agent import config
 
-TOML = '''# top
+TOML = """# top
 [carmen]
 ics_url = "https://x.edu/a#b.ics"  # feed
 days_ahead = 21   # how far
@@ -21,7 +22,7 @@ keep_at = 6
 
 [[routines]]
 name = "morning"
-'''
+"""
 
 
 @pytest.fixture
@@ -32,8 +33,15 @@ def cfg(tmp_path, monkeypatch):
 
 
 def test_edits_keep_comments_and_everything_else(cfg):
-    config.set_values([("carmen", "days_ahead", 30), ("carmen", "ics_url", 'https://x.edu/"q"#é.ics'),
-                       ("breaking", "topics", ["Nvidia"]), ("carmen", "api_token", "t"), ("invest", "enabled", True)])
+    config.set_values(
+        [
+            ("carmen", "days_ahead", 30),
+            ("carmen", "ics_url", 'https://x.edu/"q"#é.ics'),
+            ("breaking", "topics", ["Nvidia"]),
+            ("carmen", "api_token", "t"),
+            ("invest", "enabled", True),
+        ]
+    )
     d = tomllib.loads(cfg.read_text(encoding="utf-8"))
     assert d["carmen"] == {"ics_url": 'https://x.edu/"q"#é.ics', "days_ahead": 30, "api_token": "t"}
     assert d["breaking"] == {"topics": ["Nvidia"], "keep_at": 6} and d["invest"] == {"enabled": True}
@@ -48,10 +56,21 @@ def test_secrets_never_come_back(cfg):
     assert f["set"] is True and "value" not in f and "x.edu" not in str(g)
 
 
-@pytest.mark.parametrize("s,k,v", [
-    ("basalt", "start_cmd", "calc.exe"), ("server", "host", "0.0.0.0"), ("carmen", "ics_url", "http://x/a.ics"),
-    ("carmen", "days_ahead", "nan"), ("carmen", "days_ahead", 900), ("alerts", "quiet_hours", "late"),
-    ("alerts", "hermes_chat", "sms"), ("autopilot", "enabled", "yes"), ("notion", "token", "a\nb"), ("notion", "database_id", "nope")])
+@pytest.mark.parametrize(
+    "s,k,v",
+    [
+        ("basalt", "start_cmd", "calc.exe"),
+        ("server", "host", "0.0.0.0"),
+        ("carmen", "ics_url", "http://x/a.ics"),
+        ("carmen", "days_ahead", "nan"),
+        ("carmen", "days_ahead", 900),
+        ("alerts", "quiet_hours", "late"),
+        ("alerts", "hermes_chat", "sms"),
+        ("autopilot", "enabled", "yes"),
+        ("notion", "token", "a\nb"),
+        ("notion", "database_id", "nope"),
+    ],
+)
 def test_refuses(cfg, s, k, v):
     with pytest.raises(ValueError):
         config.save([{"section": "carmen", "key": "days_ahead", "value": 5}, {"section": s, "key": k, "value": v}])
@@ -70,6 +89,7 @@ def test_connection_errors_hide_the_link(monkeypatch):
 
     def boom(cfg):
         raise requests.ConnectionError("https://x.edu/private.ics refused")
+
     monkeypatch.setattr(sources, "fetch_carmen", boom)
     r = config.test("carmen", {})
     assert r["ok"] is False and "private" not in r["message"]
@@ -86,17 +106,23 @@ def test_expired_google_sign_in_can_be_redone(monkeypatch, tmp_path):
     from google.auth.exceptions import RefreshError
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
+
     from agent import sources
 
     class Old:
         valid, expired, refresh_token = False, True, "r"
-        def refresh(self, _): raise RefreshError("invalid_grant")
+
+        def refresh(self, _):
+            raise RefreshError("invalid_grant")
 
     class New:
-        def to_json(self): return "{}"
+        def to_json(self):
+            return "{}"
 
     class Flow:
-        def run_local_server(self, port): return New()
+        def run_local_server(self, port):
+            return New()
+
     monkeypatch.setattr(sources, "TOKEN", tmp_path / "t.json")
     (tmp_path / "t.json").write_text("old")
     monkeypatch.setattr(Credentials, "from_authorized_user_file", lambda *a: Old())

@@ -61,8 +61,7 @@ export function label(d) {
   return t.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-export const fmtDate = (d) =>
-  new Date(d).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+export const fmtDate = (d) => new Date(d).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 
 // Start a Hermes job (POST /api/jobs) and wait for its note. Notes: /api/notes, written by agent/agents/jobs.py.
 
@@ -73,7 +72,11 @@ export async function waitNote(id, onUpdate, signal) {
   for (let i = 0; i < 225; i++) {
     if (signal?.aborted) return null;
     let n;
-    try { n = await api(`/api/notes/${id}`); } catch { n = null; }
+    try {
+      n = await api(`/api/notes/${id}`);
+    } catch {
+      n = null;
+    }
     if (n) {
       onUpdate?.(n);
       if (n.status === "done" || n.status === "error") return n;

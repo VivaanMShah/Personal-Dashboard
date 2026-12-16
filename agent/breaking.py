@@ -14,6 +14,7 @@ Every couple of minutes (server loop, [breaking] in config.toml):
   6. confirmed stories >= alert_at (or unconfirmed >= 9) go out as a "breaking" alert, a few per hour at most
 State lives in data/breaking.json; the News card's Breaking tab reads /api/breaking.
 """
+
 import json
 import re
 import threading
@@ -55,11 +56,16 @@ ALREADY SHOWN:
 HEADLINES:
 {posts}"""
 
-STOPW = set("a an the and or of to in on for is are was be by at it its as with from after over amid says say said "
-            "new just report reports could would will may than this that his her their about into up down".split())
-OPINION = re.compile(r"(\?\s*$|\bshould you\b|\bis it time\b|\bbuy (the dip|now)\b|\btop \d+\b|\bbest stocks?\b|\bstocks? to (watch|buy|own)\b|\bto watch\b|"
-                     r"\bhere'?s (why|what)\b|\bwhat to (know|watch|expect)\b|\bweek ahead\b|\bweekly\b|\bpreview\b|"
-                     r"\brecap\b|\bexplained\b|\banalysis\b|\bopinion\b|\bprediction)", re.I)
+STOPW = set(
+    "a an the and or of to in on for is are was be by at it its as with from after over amid says say said "
+    "new just report reports could would will may than this that his her their about into up down".split()
+)
+OPINION = re.compile(
+    r"(\?\s*$|\bshould you\b|\bis it time\b|\bbuy (the dip|now)\b|\btop \d+\b|\bbest stocks?\b|\bstocks? to (watch|buy|own)\b|\bto watch\b|"
+    r"\bhere'?s (why|what)\b|\bwhat to (know|watch|expect)\b|\bweek ahead\b|\bweekly\b|\bpreview\b|"
+    r"\brecap\b|\bexplained\b|\banalysis\b|\bopinion\b|\bprediction)",
+    re.I,
+)
 
 
 # ---------------- grouping and scoring ----------------
@@ -91,16 +97,30 @@ def _holdings():
         return []
 
 
-NAMES = {"NVDA": "nvidia", "AAPL": "apple", "MSFT": "microsoft", "GOOGL": "google", "GOOG": "google", "AMD": "amd",
-         "INTC": "intel", "TSLA": "tesla", "AMZN": "amazon", "META": "meta", "SOFI": "sofi", "RKLB": "rocket lab"}
+NAMES = {
+    "NVDA": "nvidia",
+    "AAPL": "apple",
+    "MSFT": "microsoft",
+    "GOOGL": "google",
+    "GOOG": "google",
+    "AMD": "amd",
+    "INTC": "intel",
+    "TSLA": "tesla",
+    "AMZN": "amazon",
+    "META": "meta",
+    "SOFI": "sofi",
+    "RKLB": "rocket lab",
+}
 
 
 CATS = {"world", "us", "politics", "markets", "tech", "science", "health", "sports", "ohio", "other"}
 # capitalised words that don't name a subject
-GENERIC = set("the a an us u.s. new stock stocks market markets wall street shares inc corp co ceo report reports breaking "
-              "live update updates news what why how who when where says after amid over here this that first more "
-              "monday tuesday wednesday thursday friday saturday sunday january february march april may june july "
-              "august september october november december dec nov jan feb".split())
+GENERIC = set(
+    "the a an us u.s. new stock stocks market markets wall street shares inc corp co ceo report reports breaking "
+    "live update updates news what why how who when where says after amid over here this that first more "
+    "monday tuesday wednesday thursday friday saturday sunday january february march april may june july "
+    "august september october november december dec nov jan feb".split()
+)
 
 
 def common_words(titles):
@@ -151,7 +171,9 @@ def score(model, item, holds, recent=None, common=frozenset()):
     if OPINION.search(re.sub(r"\s[-|–]\s[^-|–]{2,40}$", "", item["title"])):
         parts["opinion/preview"] = -3
     if recent is None:
-        parts.update({k: v for k, v in (item.get("parts") or {}).items() if k == "same subject again" or k.startswith("lots of")})
+        parts.update(
+            {k: v for k, v in (item.get("parts") or {}).items() if k == "same subject again" or k.startswith("lots of")}
+        )
     else:
         parts.update(crowding(item, recent, common))
     return max(0, min(10, sum(parts.values()))), parts
@@ -181,8 +203,13 @@ def _reddit_token(b):
     """App-only OAuth token from a free Reddit 'script' app ([breaking] reddit_client_id / reddit_client_secret)."""
     if _token["value"] and time.time() < _token["exp"] - 60:
         return _token["value"]
-    r = requests.post("https://www.reddit.com/api/v1/access_token", data={"grant_type": "client_credentials"},
-                      auth=(b["reddit_client_id"], b["reddit_client_secret"]), headers=UA, timeout=15)
+    r = requests.post(
+        "https://www.reddit.com/api/v1/access_token",
+        data={"grant_type": "client_credentials"},
+        auth=(b["reddit_client_id"], b["reddit_client_secret"]),
+        headers=UA,
+        timeout=15,
+    )
     r.raise_for_status()
     j = r.json()
     _token.update(value=j["access_token"], exp=time.time() + j.get("expires_in", 3600))
@@ -194,8 +221,12 @@ def fetch(subs, limit=40, b=None):
     b = b or {}
     if not (b.get("reddit_client_id") and b.get("reddit_client_secret")):
         return []
-    r = requests.get(f"https://oauth.reddit.com/r/{'+'.join(subs)}/rising", params={"limit": limit, "raw_json": 1},
-                     headers={**UA, "Authorization": f"bearer {_reddit_token(b)}"}, timeout=15)
+    r = requests.get(
+        f"https://oauth.reddit.com/r/{'+'.join(subs)}/rising",
+        params={"limit": limit, "raw_json": 1},
+        headers={**UA, "Authorization": f"bearer {_reddit_token(b)}"},
+        timeout=15,
+    )
     r.raise_for_status()
     out = []
     for c in r.json().get("data", {}).get("children", []):
@@ -203,11 +234,21 @@ def fetch(subs, limit=40, b=None):
         if d.get("stickied") or d.get("over_18"):
             continue
         link = d.get("url_overridden_by_dest") or ""
-        out.append({"id": d.get("name"), "title": (d.get("title") or "").strip(), "sub": d.get("subreddit"),
-                    "text": (d.get("selftext") or "")[:300], "ups": d.get("ups", 0), "comments": d.get("num_comments", 0),
-                    "created": d.get("created_utc"), "permalink": "https://www.reddit.com" + (d.get("permalink") or ""),
-                    "link": link if link and "reddit.com" not in link and "redd.it" not in link else "",
-                    "flair": d.get("link_flair_text") or "", "source": "reddit"})
+        out.append(
+            {
+                "id": d.get("name"),
+                "title": (d.get("title") or "").strip(),
+                "sub": d.get("subreddit"),
+                "text": (d.get("selftext") or "")[:300],
+                "ups": d.get("ups", 0),
+                "comments": d.get("num_comments", 0),
+                "created": d.get("created_utc"),
+                "permalink": "https://www.reddit.com" + (d.get("permalink") or ""),
+                "link": link if link and "reddit.com" not in link and "redd.it" not in link else "",
+                "flair": d.get("link_flair_text") or "",
+                "source": "reddit",
+            }
+        )
     return out
 
 
@@ -217,9 +258,14 @@ SECTIONS = ["TOP", "WORLD", "NATION", "TECHNOLOGY", "SCIENCE", "HEALTH", "BUSINE
 def _gnews(url, params, lane, per, max_age_h=None):
     import hashlib
     import html
+
     try:
-        r = requests.get(url, params={**params, "hl": "en-US", "gl": "US", "ceid": "US:en"},
-                         headers={"User-Agent": "Mozilla/5.0 (personal dashboard)"}, timeout=10)
+        r = requests.get(
+            url,
+            params={**params, "hl": "en-US", "gl": "US", "ceid": "US:en"},
+            headers={"User-Agent": "Mozilla/5.0 (personal dashboard)"},
+            timeout=10,
+        )
     except requests.RequestException:
         return []
     out = []
@@ -233,9 +279,22 @@ def _gnews(url, params, lane, per, max_age_h=None):
             except Exception:
                 pass
         title = re.sub("<[^>]+>", "", g("title"))
-        out.append({"id": "gn_" + hashlib.md5(title.encode()).hexdigest()[:12], "title": title, "sub": g("source") or "news",
-                    "text": "", "ups": 999, "comments": 0, "created": None, "permalink": g("link"), "link": g("link"),
-                    "flair": lane, "lane": lane, "source": "news"})
+        out.append(
+            {
+                "id": "gn_" + hashlib.md5(title.encode()).hexdigest()[:12],
+                "title": title,
+                "sub": g("source") or "news",
+                "text": "",
+                "ups": 999,
+                "comments": 0,
+                "created": None,
+                "permalink": g("link"),
+                "link": g("link"),
+                "flair": lane,
+                "lane": lane,
+                "source": "news",
+            }
+        )
         if len(out) >= per:
             break
     return out
@@ -246,6 +305,7 @@ def fetch_news(cfg, b, per=4):
     business, sports) plus searches for your topics and the stocks you hold, mixed lane by lane so one round
     covers every kind of news instead of eight stock searches."""
     from concurrent.futures import ThreadPoolExecutor
+
     llm = []
     for sec in b.get("sections", SECTIONS):
         url = "https://news.google.com/rss" + ("" if sec == "TOP" else f"/headlines/section/topic/{sec}")
@@ -268,13 +328,21 @@ def fetch_news(cfg, b, per=4):
 def _watch(cfg):
     try:
         from . import markets
+
         return [s for s in markets.all_symbols(markets.get()) if s.isalpha()][:30]
     except Exception:
         return []
 
 
-LANE_CAT = {"world": "world", "nation": "us", "technology": "tech", "science": "science", "health": "health",
-            "business": "markets", "sports": "sports"}
+LANE_CAT = {
+    "world": "world",
+    "nation": "us",
+    "technology": "tech",
+    "science": "science",
+    "health": "health",
+    "business": "markets",
+    "sports": "sports",
+}
 
 
 # ---------------- judging and confirming ----------------
@@ -284,22 +352,34 @@ def judge(posts, cfg, llm_fn=None, shown=()):
     watch = _watch(cfg)
     topics = ", ".join(b.get("topics", ["markets", "Nvidia", "AI", "the Fed", "tariffs", "Ohio State"]))
     body = "\n".join(f"id: {p['id']} | {p.get('lane') or p['sub']} | {p['title']} | {p['text'][:160]}" for p in posts)
-    prompt = PROMPT.format(holds=", ".join(_holdings()) or "none", watch=", ".join(watch), topics=topics,
-                           shown="\n".join(f"- {t}" for t in list(shown)[:25]) or "(nothing yet)", posts=body)
+    prompt = PROMPT.format(
+        holds=", ".join(_holdings()) or "none",
+        watch=", ".join(watch),
+        topics=topics,
+        shown="\n".join(f"- {t}" for t in list(shown)[:25]) or "(nothing yet)",
+        posts=body,
+    )
     try:
         from .llm import json_list
+
         if llm_fn:
             raw, by = llm_fn(prompt), "model"
         else:
             from . import llm
+
             raw, by = llm.small(prompt, cfg, system="Return only a valid JSON list.", timeout=90)
         out = {}
         for v in json_list(raw):
             if isinstance(v, dict) and v.get("id"):
                 try:
                     cat = str(v.get("cat", "")).lower().strip()
-                    out[v["id"]] = {"score": max(0, min(10, int(v.get("score", 0)))), "why": str(v.get("why", ""))[:100],
-                                    "topic": str(v.get("topic", ""))[:80], "cat": cat if cat in CATS else "other", "by": by}
+                    out[v["id"]] = {
+                        "score": max(0, min(10, int(v.get("score", 0)))),
+                        "why": str(v.get("why", ""))[:100],
+                        "topic": str(v.get("topic", ""))[:80],
+                        "cat": cat if cat in CATS else "other",
+                        "by": by,
+                    }
                 except (TypeError, ValueError):
                     pass
         if out:
@@ -307,12 +387,19 @@ def judge(posts, cfg, llm_fn=None, shown=()):
     except Exception:
         pass
     words = {w.lower() for w in watch} | {t.lower() for t in re.findall(r"\w+", topics) if len(t) > 3}
-    hot = re.compile(r"\b(breaking|just in|announces?|crash|halt|surge|plunge|resigns?|dies|war|attack|fed|tariffs?)\b", re.I)
+    hot = re.compile(
+        r"\b(breaking|just in|announces?|crash|halt|surge|plunge|resigns?|dies|war|attack|fed|tariffs?)\b", re.I
+    )
     res = {}
     for p in posts:
         hits = sum(1 for w in re.findall(r"[A-Za-z]+", p["title"]) if w.lower() in words)
-        res[p["id"]] = {"score": min(7, 2 * hits + (3 if hot.search(p["title"]) else 0)), "why": "keyword match (model off)",
-                        "topic": " ".join(p["title"].split()[:8]), "cat": LANE_CAT.get(p.get("lane"), "other"), "by": "keywords"}
+        res[p["id"]] = {
+            "score": min(7, 2 * hits + (3 if hot.search(p["title"]) else 0)),
+            "why": "keyword match (model off)",
+            "topic": " ".join(p["title"].split()[:8]),
+            "cat": LANE_CAT.get(p.get("lane"), "other"),
+            "by": "keywords",
+        }
     return res
 
 
@@ -320,8 +407,12 @@ def confirm(topic, max_age_h=12):
     """Real outlets on Google News reporting this recently? -> [{title, url, source, date}]"""
     if not topic:
         return []
-    r = requests.get("https://news.google.com/rss/search", params={"q": topic, "hl": "en-US", "gl": "US", "ceid": "US:en"},
-                     headers={"User-Agent": "Mozilla/5.0 (personal dashboard)"}, timeout=12)
+    r = requests.get(
+        "https://news.google.com/rss/search",
+        params={"q": topic, "hl": "en-US", "gl": "US", "ceid": "US:en"},
+        headers={"User-Agent": "Mozilla/5.0 (personal dashboard)"},
+        timeout=12,
+    )
     out = []
     for it in re.findall(r"<item>(.*?)</item>", r.text, re.S)[:8]:
         g = lambda tag: (re.search(rf"<{tag}[^>]*>(.*?)</{tag}>", it, re.S) or [None, ""])[1]
@@ -332,8 +423,15 @@ def confirm(topic, max_age_h=12):
             fresh = False
         if fresh:
             import html
-            out.append({"title": html.unescape(re.sub("<[^>]+>", "", g("title"))), "url": g("link"),
-                        "source": html.unescape(g("source")), "date": g("pubDate")})
+
+            out.append(
+                {
+                    "title": html.unescape(re.sub("<[^>]+>", "", g("title"))),
+                    "url": g("link"),
+                    "source": html.unescape(g("source")),
+                    "date": g("pubDate"),
+                }
+            )
     return out[:3]
 
 
@@ -363,6 +461,7 @@ def _merge(item, p):
 def poll(cfg=None, llm_fn=None, now=None, batch=30):
     """One round. Returns the new items it added."""
     from .config import load
+
     cfg = cfg or load()
     b = cfg.get("breaking", {})
     if not b.get("enabled", True):
@@ -403,6 +502,7 @@ def poll(cfg=None, llm_fn=None, now=None, batch=30):
         verdicts = judge(fresh, cfg, llm_fn, shown=[it["title"] for it in recent])
         keep_at, confirm_at, alert_at = b.get("keep_at", 6), b.get("confirm_at", 7), b.get("alert_at", 8)
         from .invest import market
+
         uni = market.universe()
         added = []
         # best first, so when two stories crowd the same subject the bigger one gets in before the penalty kicks in
@@ -437,13 +537,25 @@ def poll(cfg=None, llm_fn=None, now=None, batch=30):
 
 def _alert(it, cfg, s, now, per_hour):
     from . import alerts
+
     st = alerts.load_state()
     if st["muted"].get("breaking") or len(s["sent"]) >= per_hour or alerts.quiet_now(cfg, now):
         return
     src = it["confirmed"][0] if it["confirmed"] else None
-    msg = (f"{it['why']} · r/{it['sub']}" + (f" · confirmed by {src['source']}" if src else " · unconfirmed, Reddit only"))
-    rec = alerts.send({"kind": "breaking", "key": f"brk|{it['id']}", "title": it["title"][:120], "message": msg,
-                         "url": (src or {}).get("url") or it["permalink"]}, cfg, now)
+    msg = f"{it['why']} · r/{it['sub']}" + (
+        f" · confirmed by {src['source']}" if src else " · unconfirmed, Reddit only"
+    )
+    rec = alerts.send(
+        {
+            "kind": "breaking",
+            "key": f"brk|{it['id']}",
+            "title": it["title"][:120],
+            "message": msg,
+            "url": (src or {}).get("url") or it["permalink"],
+        },
+        cfg,
+        now,
+    )
     st = alerts.load_state()
     st["history"].append(rec)
     alerts.save_state(st)
@@ -454,10 +566,19 @@ def _alert(it, cfg, s, now, per_hour):
 def _stock_alert(it, held, cfg, now):
     """A confirmed story about a stock you hold: a "stocks" alert (its own mute, not the breaking rate limit)."""
     from . import alerts
+
     src = it["confirmed"][0] if it["confirmed"] else None
-    alerts.push({"kind": "stocks", "key": f"stk|{it['id']}", "title": f"{', '.join(held)}: {it['title'][:110]}",
-                   "message": it.get("why") or "News about a stock you hold", "url": (src or {}).get("url") or it.get("permalink")},
-                  cfg, now)
+    alerts.push(
+        {
+            "kind": "stocks",
+            "key": f"stk|{it['id']}",
+            "title": f"{', '.join(held)}: {it['title'][:110]}",
+            "message": it.get("why") or "News about a stock you hold",
+            "url": (src or {}).get("url") or it.get("permalink"),
+        },
+        cfg,
+        now,
+    )
     it["alerted"] = True
 
 

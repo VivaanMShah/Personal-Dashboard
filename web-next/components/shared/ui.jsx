@@ -37,8 +37,14 @@ export function Peek({ children, max = 440 }) {
   };
   return (
     <div ref={box} className={`peek ${capped ? "capped" : ""}`}>
-      <div ref={inner} className="peek-in" style={capped ? { maxHeight: max } : undefined}>{children}</div>
-      {tall && <button className="peek-btn" onClick={toggle}>{open ? "Show less" : "Show all"}</button>}
+      <div ref={inner} className="peek-in" style={capped ? { maxHeight: max } : undefined}>
+        {children}
+      </div>
+      {tall && (
+        <button className="peek-btn" onClick={toggle}>
+          {open ? "Show less" : "Show all"}
+        </button>
+      )}
     </div>
   );
 }
@@ -61,7 +67,8 @@ export function JumpBar({ items }) {
     window.addEventListener("scroll", check, { passive: true });
     return () => window.removeEventListener("scroll", check);
   }, [items]);
-  useEffect(() => { // keep the highlighted chip in view
+  useEffect(() => {
+    // keep the highlighted chip in view
     bar.current?.children[on]?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [on]);
   const go = (sel) => {
@@ -72,7 +79,9 @@ export function JumpBar({ items }) {
   return (
     <nav className="jump" ref={bar} aria-label="Jump to section">
       {items.map(([label, sel], i) => (
-        <button key={sel} className={i === on ? "on" : ""} onClick={() => go(sel)}>{label}</button>
+        <button key={sel} className={i === on ? "on" : ""} onClick={() => go(sel)}>
+          {label}
+        </button>
       ))}
     </nav>
   );

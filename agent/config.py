@@ -1,16 +1,16 @@
-"""Paths (ROOT, DATA, SECRETS) and config.toml: load() reads it fresh each call, set_values() edits lines in place.
-"""
+"""Paths (ROOT, DATA, SECRETS) and config.toml: load() reads it fresh each call, set_values() edits lines in place."""
 
 import json
 import os
+import re
 import threading
 import tomllib
 from pathlib import Path
-import re
+
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
-from . import loops
 
+from . import loops
 
 # ---- Paths (ROOT, DATA, SECRETS) and config.toml: load() reads it fresh each call, set_values() edits lines in place.
 ROOT = Path(__file__).resolve().parent.parent
@@ -66,12 +66,12 @@ def _edit(text: str, section: str, key: str, value) -> str:
             end = i  # an array can run over several lines: replace all of them
             while end < len(lines) - 1:
                 try:
-                    tomllib.loads("\n".join(lines[i:end + 1]))
+                    tomllib.loads("\n".join(lines[i : end + 1]))
                     break
                 except tomllib.TOMLDecodeError:
                     end += 1
             comment = _split_comment(ln.split("=", 1)[1])[1] if end == i else ""
-            lines[i:end + 1] = [f"{key} = {val}" + (f"  {comment}" if comment else "")]
+            lines[i : end + 1] = [f"{key} = {val}" + (f"  {comment}" if comment else "")]
             break
     else:
         if start is None:
@@ -105,44 +105,128 @@ def set_value(section: str, key: str, value) -> None:
 # (group id, title, blurb, [(section, key, label, kind, hint)])
 # kinds: secret, text, url, number:min:max, bool, list, choice:a|b|c
 GROUPS = [
-    ("carmen", "Carmen", "Assignments and due dates.", [
-        ("carmen", "ics_url", "Calendar feed link", "secret", "Carmen > Calendar > Calendar Feed. Ends in .ics"),
-        ("carmen", "api_token", "Access token", "secret", "Optional. Account > Settings > New Access Token. Gives the full to-do list"),
-        ("carmen", "days_ahead", "Days ahead to show", "number:1:180", ""),
-    ]),
-    ("notion", "Notion", "Two-way tasks.", [
-        ("notion", "token", "Integration secret", "secret", "notion.so/my-integrations. Starts with ntn_ or secret_"),
-        ("notion", "database_id", "Tasks database", "secret", "Paste the database's link or its ID, and connect the integration to it"),
-        ("notion", "title_prop", "Name column", "text", ""),
-        ("notion", "date_prop", "Due date column", "text", ""),
-        ("notion", "status_prop", "Status column", "text", ""),
-    ]),
-    ("google", "Google", "Calendar and Gmail, read only.", [
-        ("google", "calendar_days_ahead", "Calendar days ahead", "number:1:60", ""),
-        ("google", "gmail_query", "Which emails to check", "text", "Same search words as Gmail"),
-    ]),
-    ("reddit", "Reddit and news", "The Breaking tab.", [
-        ("breaking", "reddit_client_id", "Reddit app ID", "secret", "reddit.com/prefs/apps, type \"script\". Optional"),
-        ("breaking", "reddit_client_secret", "Reddit app secret", "secret", ""),
-        ("breaking", "subreddits", "Subreddits", "list", "Separate with commas"),
-        ("breaking", "topics", "Topics to follow", "list", "Separate with commas"),
-    ]),
-    ("alerts", "Alerts", "Where and when you get pinged.", [
-        ("alerts", "hermes_chat", "Send through the Hermes bot", "choice:|discord|telegram", ""),
-        ("alerts", "ntfy_topic", "ntfy topic", "secret", "Optional phone push. Use a long random name: anyone who knows it can read your alerts"),
-        ("alerts", "toast", "Windows notifications", "bool", ""),
-        ("alerts", "quiet_hours", "Quiet hours", "hours", "Like 23:30-07:30. Empty = never quiet"),
-        ("alerts", "move_pct", "Alert when a stock moves (%)", "number:0.5:50", ""),
-        ("alerts", "calendar_minutes", "Minutes before an event", "number:0:240", ""),
-        ("server", "public_url", "Your Tailscale address", "url", "Used for links in alerts. Like https://<pc>.<tailnet>.ts.net/hermes"),
-    ]),
-    ("agent", "Agent", "What runs on its own.", [
-        ("autopilot", "enabled", "Autopilot", "bool", ""),
-        ("autopilot", "mode", "Autopilot may", "choice:act|suggest", "act = does things (with Undo), suggest = only proposes"),
-        ("brief", "enabled", "Daily brief", "bool", ""),
-        ("ai", "claude_fallback", "Use Claude when the local model is off", "bool", "Costs money. Off = skip until the model is back"),
-        ("invest", "sec_user_agent", "SEC contact", "text", "Your name and email. The SEC asks for it before it serves filings"),
-    ]),
+    (
+        "carmen",
+        "Carmen",
+        "Assignments and due dates.",
+        [
+            ("carmen", "ics_url", "Calendar feed link", "secret", "Carmen > Calendar > Calendar Feed. Ends in .ics"),
+            (
+                "carmen",
+                "api_token",
+                "Access token",
+                "secret",
+                "Optional. Account > Settings > New Access Token. Gives the full to-do list",
+            ),
+            ("carmen", "days_ahead", "Days ahead to show", "number:1:180", ""),
+        ],
+    ),
+    (
+        "notion",
+        "Notion",
+        "Two-way tasks.",
+        [
+            (
+                "notion",
+                "token",
+                "Integration secret",
+                "secret",
+                "notion.so/my-integrations. Starts with ntn_ or secret_",
+            ),
+            (
+                "notion",
+                "database_id",
+                "Tasks database",
+                "secret",
+                "Paste the database's link or its ID, and connect the integration to it",
+            ),
+            ("notion", "title_prop", "Name column", "text", ""),
+            ("notion", "date_prop", "Due date column", "text", ""),
+            ("notion", "status_prop", "Status column", "text", ""),
+        ],
+    ),
+    (
+        "google",
+        "Google",
+        "Calendar and Gmail, read only.",
+        [
+            ("google", "calendar_days_ahead", "Calendar days ahead", "number:1:60", ""),
+            ("google", "gmail_query", "Which emails to check", "text", "Same search words as Gmail"),
+        ],
+    ),
+    (
+        "reddit",
+        "Reddit and news",
+        "The Breaking tab.",
+        [
+            (
+                "breaking",
+                "reddit_client_id",
+                "Reddit app ID",
+                "secret",
+                'reddit.com/prefs/apps, type "script". Optional',
+            ),
+            ("breaking", "reddit_client_secret", "Reddit app secret", "secret", ""),
+            ("breaking", "subreddits", "Subreddits", "list", "Separate with commas"),
+            ("breaking", "topics", "Topics to follow", "list", "Separate with commas"),
+        ],
+    ),
+    (
+        "alerts",
+        "Alerts",
+        "Where and when you get pinged.",
+        [
+            ("alerts", "hermes_chat", "Send through the Hermes bot", "choice:|discord|telegram", ""),
+            (
+                "alerts",
+                "ntfy_topic",
+                "ntfy topic",
+                "secret",
+                "Optional phone push. Use a long random name: anyone who knows it can read your alerts",
+            ),
+            ("alerts", "toast", "Windows notifications", "bool", ""),
+            ("alerts", "quiet_hours", "Quiet hours", "hours", "Like 23:30-07:30. Empty = never quiet"),
+            ("alerts", "move_pct", "Alert when a stock moves (%)", "number:0.5:50", ""),
+            ("alerts", "calendar_minutes", "Minutes before an event", "number:0:240", ""),
+            (
+                "server",
+                "public_url",
+                "Your Tailscale address",
+                "url",
+                "Used for links in alerts. Like https://<pc>.<tailnet>.ts.net/hermes",
+            ),
+        ],
+    ),
+    (
+        "agent",
+        "Agent",
+        "What runs on its own.",
+        [
+            ("autopilot", "enabled", "Autopilot", "bool", ""),
+            (
+                "autopilot",
+                "mode",
+                "Autopilot may",
+                "choice:act|suggest",
+                "act = does things (with Undo), suggest = only proposes",
+            ),
+            ("brief", "enabled", "Daily brief", "bool", ""),
+            (
+                "ai",
+                "claude_fallback",
+                "Use Claude when the local model is off",
+                "bool",
+                "Costs money. Off = skip until the model is back",
+            ),
+            (
+                "invest",
+                "sec_user_agent",
+                "SEC contact",
+                "text",
+                "Your name and email. The SEC asks for it before it serves filings",
+            ),
+        ],
+    ),
 ]
 FIELDS = {(s, k): kind for _, _, _, fs in GROUPS for s, k, _, kind, _ in fs}
 DEFAULTS = {("autopilot", "enabled"): False, ("autopilot", "mode"): "act", ("ai", "claude_fallback"): False}
@@ -201,7 +285,9 @@ def clean(section: str, key: str, value):
         if not re.fullmatch(r"https://\S+\.ics(\?\S*)?", v):
             raise ValueError("Should start with https:// and end in .ics")
     if (section, key) == ("notion", "database_id") and v:
-        m = re.search(r"[0-9a-f]{32}", v.split("?")[0].replace("-", "").lower())  # the part after ? is the view, not the database
+        m = re.search(
+            r"[0-9a-f]{32}", v.split("?")[0].replace("-", "").lower()
+        )  # the part after ? is the view, not the database
         if not m:
             raise ValueError("No database ID found in that")
         v = m.group(0)
@@ -222,7 +308,9 @@ def save(changes: list) -> None:
 def test(what: str, cfg: dict) -> dict:
     """Really fetch from a source. Errors are put in plain words, since the raw ones can contain the private link."""
     import requests
+
     from . import sources
+
     run = {"carmen": sources.fetch_carmen, "notion": sources.fetch_notion, "google": sources.calendar}.get(what)
     if not run:
         raise ValueError("Nothing to test there")
@@ -231,7 +319,9 @@ def test(what: str, cfg: dict) -> dict:
         return {"ok": True, "message": f"Works: {n} item{'' if n == 1 else 's'} found"}
     except requests.HTTPError as e:
         code = e.response.status_code if e.response is not None else 0
-        why = {401: "the key was refused", 403: "no permission", 404: "not found, check the link or ID"}.get(code, f"error {code}")
+        why = {401: "the key was refused", 403: "no permission", 404: "not found, check the link or ID"}.get(
+            code, f"error {code}"
+        )
         return {"ok": False, "message": f"Didn't work: {why}"}
     except requests.RequestException:
         return {"ok": False, "message": "Couldn't reach it. Check the link and your internet"}
@@ -290,6 +380,7 @@ def test_connection(what: str):
 def setup():
     """Which sources are connected (booleans only, never the values)."""
     from .sources import EXPIRED, TOKEN
+
     cfg = load()
     try:
         errors = json.loads((DATA / "snapshot.json").read_text(encoding="utf-8")).get("errors") or {}
@@ -327,5 +418,6 @@ def google_connect():
             loops.do_refresh()
         except Exception as e:
             loops.STATUS["google_auth"] = f"error: {e}"[:200]
+
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}

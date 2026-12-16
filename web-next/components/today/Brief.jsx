@@ -17,13 +17,19 @@ export function parseBrief(text) {
     if (!line) continue;
     const m = HEAD.exec(line);
     if (m) {
-      const key = m[1].trim().toLowerCase().replace(/^markets$/, "market");
+      const key = m[1]
+        .trim()
+        .toLowerCase()
+        .replace(/^markets$/, "market");
       cur = sections[key] = { key, note: m[2] || "", items: [] };
       order.push(key);
       if (m[3]) cur.items.push(m[3]);
       continue;
     }
-    if (!cur) { cur = sections.notes = { key: "notes", note: "", items: [] }; order.push("notes"); }
+    if (!cur) {
+      cur = sections.notes = { key: "notes", note: "", items: [] };
+      order.push("notes");
+    }
     cur.items.push(line.replace(/^[-•*]\s+/, ""));
   }
   return { sections, order };
@@ -31,8 +37,17 @@ export function parseBrief(text) {
 
 // colour +1.2% / -0.8%
 function pct(text) {
-  return String(text).split(/([+\-−]\d+(?:\.\d+)?%)/).map((p, i) =>
-    i % 2 ? <span key={i} className={`bf-pct ${p.startsWith("+") ? "up" : "down"}`}>{p}</span> : p);
+  return String(text)
+    .split(/([+\-−]\d+(?:\.\d+)?%)/)
+    .map((p, i) =>
+      i % 2 ? (
+        <span key={i} className={`bf-pct ${p.startsWith("+") ? "up" : "down"}`}>
+          {p}
+        </span>
+      ) : (
+        p
+      ),
+    );
 }
 
 function countdown(d, now) {
@@ -47,23 +62,37 @@ function countdown(d, now) {
 
 // "Nothing urgent", "No email data…", "None", "No new mail": not something to act on
 const nothing = (t) => /^(nothing|none\b|no (urgent|new|email|emails|mail|unread|replies))/i.test(String(t).trim());
-const KIND_ICON = { exam: "✎", quiz: "?", lab: "⚗", project: "◆", homework: "✓", reading: "❧", discussion: "✉", assignment: "•" };
+const KIND_ICON = {
+  exam: "✎",
+  quiz: "?",
+  lab: "⚗",
+  project: "◆",
+  homework: "✓",
+  reading: "❧",
+  discussion: "✉",
+  assignment: "•",
+};
 
 // match a brief line to a live task; a line whose task is gone was finished since the brief was written
 function live(items, tasks) {
-  return items.map((raw) => {
-    const m = TODAY_ITEM.exec(raw);
-    const title = m ? m[1].trim() : raw;
-    const t = m && tasks.find((x) => x.title === title || title.includes(x.title) || x.title.includes(title));
-    return { raw, m, title, t, gone: !!m && !t };
-  }).filter((x) => !x.gone);
+  return items
+    .map((raw) => {
+      const m = TODAY_ITEM.exec(raw);
+      const title = m ? m[1].trim() : raw;
+      const t = m && tasks.find((x) => x.title === title || title.includes(x.title) || x.title.includes(title));
+      return { raw, m, title, t, gone: !!m && !t };
+    })
+    .filter((x) => !x.gone);
 }
 
 /** Titles the brief lists that are no longer on your list (finished since it was written). */
 export function finishedTitles(text, tasks) {
   const today = parseBrief(text).sections.today?.items || [];
   const kept = new Set(live(today, tasks).map((x) => x.raw));
-  return today.filter((r) => !kept.has(r)).map((r) => TODAY_ITEM.exec(r)?.[1].trim()).filter(Boolean);
+  return today
+    .filter((r) => !kept.has(r))
+    .map((r) => TODAY_ITEM.exec(r)?.[1].trim())
+    .filter(Boolean);
 }
 
 function Priorities({ items, tasks, now }) {
@@ -80,14 +109,29 @@ function Priorities({ items, tasks, now }) {
             <span className="bf-n">{t?.kind ? KIND_ICON[t.kind] || i + 1 : i + 1}</span>
             <span className="bf-pt">
               <b>{title}</b>
-              {m && <span className="bf-meta"><span className="chip">{m[2]}</span></span>}
+              {m && (
+                <span className="bf-meta">
+                  <span className="chip">{m[2]}</span>
+                </span>
+              )}
             </span>
             {cd && <span className={`bf-cd ${urgent ? "hot" : ""}`}>{cd}</span>}
           </>
         );
         return (
           <li key={title} className={urgent ? "urgent" : ""}>
-            {t?.url ? <a href={t.url} target="_blank" rel="noreferrer" title={t.source === "notion" ? "Open in Notion" : "Open in Carmen"}>{body}</a> : <div>{body}</div>}
+            {t?.url ? (
+              <a
+                href={t.url}
+                target="_blank"
+                rel="noreferrer"
+                title={t.source === "notion" ? "Open in Notion" : "Open in Carmen"}
+              >
+                {body}
+              </a>
+            ) : (
+              <div>{body}</div>
+            )}
           </li>
         );
       })}
@@ -98,14 +142,24 @@ function Priorities({ items, tasks, now }) {
 function Section({ icon, title, note, cls, children }) {
   return (
     <div className={`bf-sec ${cls}`}>
-      <div className="bf-h"><span className="bf-ic">{icon}</span>{title}{note && <span className="chip">{note}</span>}</div>
+      <div className="bf-h">
+        <span className="bf-ic">{icon}</span>
+        {title}
+        {note && <span className="chip">{note}</span>}
+      </div>
       {children}
     </div>
   );
 }
 
 const Bullets = ({ items }) => (
-  <ul className="bf-list">{items.map((t, i) => <li key={i} className={nothing(t) ? "nil" : ""}>{pct(t)}</li>)}</ul>
+  <ul className="bf-list">
+    {items.map((t, i) => (
+      <li key={i} className={nothing(t) ? "nil" : ""}>
+        {pct(t)}
+      </li>
+    ))}
+  </ul>
 );
 
 function ago(at, now) {
@@ -120,11 +174,19 @@ export default function Brief({ brief, S, onRegenerate, regenerating, children }
   const [now, setNow] = useState(() => new Date());
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
-    try { setCollapsed(localStorage.getItem("brief-collapsed") === "1"); } catch {}
+    try {
+      setCollapsed(localStorage.getItem("brief-collapsed") === "1");
+    } catch {}
     const t = setInterval(() => setNow(new Date()), 60000);
     return () => clearInterval(t);
   }, []);
-  const toggle = () => setCollapsed((c) => { try { localStorage.setItem("brief-collapsed", c ? "0" : "1"); } catch {} return !c; });
+  const toggle = () =>
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem("brief-collapsed", c ? "0" : "1");
+      } catch {}
+      return !c;
+    });
 
   const { sections, order } = parseBrief(brief.text);
   const at = new Date(brief.at);
@@ -138,13 +200,22 @@ export default function Brief({ brief, S, onRegenerate, regenerating, children }
     <section className={`card brief-card ${collapsed ? "collapsed" : ""}`}>
       <div className="bf-hero">
         <div className="bf-hero-t">
-          <h2 className="bf-title" title={`Written by ${brief.by || "your local model"} ${ago(at, now)}`}>{title}</h2>
+          <h2 className="bf-title" title={`Written by ${brief.by || "your local model"} ${ago(at, now)}`}>
+            {title}
+          </h2>
         </div>
         <div className="bf-actions">
           <button className="cz-b" onClick={onRegenerate} disabled={regenerating} title="New brief">
             {regenerating ? <span className="spin" /> : "↻"}
           </button>
-          <button className="cz-b" onClick={toggle} title={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed}>{collapsed ? "▾" : "▴"}</button>
+          <button
+            className="cz-b"
+            onClick={toggle}
+            title={collapsed ? "Expand" : "Collapse"}
+            aria-expanded={!collapsed}
+          >
+            {collapsed ? "▾" : "▴"}
+          </button>
         </div>
       </div>
 
@@ -166,9 +237,13 @@ export default function Brief({ brief, S, onRegenerate, regenerating, children }
               <Bullets items={sections.world.items} />
             </Section>
           )}
-          {order.filter((k) => !known.has(k)).map((k) => (
-            <Section key={k} icon="•" title={k[0].toUpperCase() + k.slice(1)} cls="bf-notes"><Bullets items={sections[k].items} /></Section>
-          ))}
+          {order
+            .filter((k) => !known.has(k))
+            .map((k) => (
+              <Section key={k} icon="•" title={k[0].toUpperCase() + k.slice(1)} cls="bf-notes">
+                <Bullets items={sections[k].items} />
+              </Section>
+            ))}
           {children}
         </div>
       )}

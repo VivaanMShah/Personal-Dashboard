@@ -11,20 +11,20 @@ Events emitted (same shapes as agent/chat/loop.py, so ChatTab renders them uncha
 
 import json
 import os
+import queue
 import re
 import sqlite3
 import threading
 import time
 from pathlib import Path
-from ..config import ROOT, load
-from . import acp
-from .acp import ACPClient, ACPError
-import queue
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from ..config import DATA
 
+from ..config import DATA, ROOT, load
+from . import acp
+from .acp import ACPClient, ACPError
 
 # ---- One dashboard chat <-> one ACP session on Hermes or OpenCode, with its events turned into the Chat tab's.
 MAX_AGENTS = 3  # agent processes kept alive at once; the least recently used is closed first
@@ -49,7 +49,9 @@ def _result_text(content) -> str:
 
 def tool_name(name: str) -> str:
     """mcp__editor_dashboard_bf9d6458__get_tasks -> dashboard: get_tasks"""
-    m = re.match(r"mcp__(?:\w*?_)?([a-z]+)_[0-9a-f]{6,}__(\w+)$", name or "") or re.match(r"mcp__(\w+?)__(\w+)$", name or "")
+    m = re.match(r"mcp__(?:\w*?_)?([a-z]+)_[0-9a-f]{6,}__(\w+)$", name or "") or re.match(
+        r"mcp__(\w+?)__(\w+)$", name or ""
+    )
     return f"{m.group(1)}: {m.group(2)}" if m else name
 
 
@@ -91,8 +93,13 @@ def prompt_text(message: str, context: list[str]) -> str:
     """What's sent to the agent: your message, then any dashboard context (intro, mode hint, replayed turns)."""
     if not context:
         return message
-    return message + CTX_OPEN + "Your instructions from the dashboard (Vivaan's message is above):\n\n" + \
-        "\n\n".join(context) + CTX_CLOSE
+    return (
+        message
+        + CTX_OPEN
+        + "Your instructions from the dashboard (Vivaan's message is above):\n\n"
+        + "\n\n".join(context)
+        + CTX_CLOSE
+    )
 
 
 def user_turns(text: str) -> list[dict]:
@@ -104,7 +111,7 @@ def user_turns(text: str) -> list[dict]:
     out = []
     i = ctx.find(REPLAY + "\n")
     if i >= 0:
-        for part in re.split(r"\n\n(?=(?:Vivaan|You): )", ctx[i + len(REPLAY) + 1:]):
+        for part in re.split(r"\n\n(?=(?:Vivaan|You): )", ctx[i + len(REPLAY) + 1 :]):
             who, _, said = part.partition(": ")
             if who in ("Vivaan", "You") and said:
                 out.append({"role": "user" if who == "Vivaan" else "assistant", "content": said})
@@ -195,14 +202,14 @@ def common(have: list[dict], want: list[dict]) -> int:
 class AgentSession:
     def __init__(self, sid: str):
         self.id = sid
-        self.mode = None           # mode of the last turn
-        self.agent = None          # "hermes" | "opencode"
+        self.mode = None  # mode of the last turn
+        self.agent = None  # "hermes" | "opencode"
         self.cwd = None
         self.client: ACPClient | None = None
-        self.acp_id = None         # ACP sessionId
+        self.acp_id = None  # ACP sessionId
         self.history: list[dict] = []  # [{role, content}] as the agent has seen it
         self.running = False
-        self.used = 0.0            # time.time() of last use
+        self.used = 0.0  # time.time() of last use
         self.pending: dict[str, dict] = {}  # call_id -> {event, options, decision}
         self.denied: set[str] = set()  # calls you denied (the agent's later "failed" update shouldn't relabel them)
         self.emit = lambda ev: None
@@ -217,9 +224,17 @@ class AgentSession:
         if not (self.client and self.client.alive and self.agent == agent and self.cwd == cwd):
             self.close()
             cmd, env = acp.command(cfg, agent)
-            self.client = ACPClient(cmd, env=env, cwd=cwd, on_notify=self._on_notify, on_request=self._on_request).start()
-            self.client.request("initialize", {"protocolVersion": 1, "clientCapabilities": {
-                "fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}, timeout=90)
+            self.client = ACPClient(
+                cmd, env=env, cwd=cwd, on_notify=self._on_notify, on_request=self._on_request
+            ).start()
+            self.client.request(
+                "initialize",
+                {
+                    "protocolVersion": 1,
+                    "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
+                },
+                timeout=90,
+            )
         self.agent, self.cwd = agent, cwd
 
     def _new(self):
@@ -237,8 +252,11 @@ class AgentSession:
         self.acp_id = agent_session  # before loading: updates for other session ids are ignored
         self._collect = []
         try:
-            self.client.request("session/load", {"sessionId": agent_session, "cwd": str(ROOT),
-                                                 "mcpServers": acp.mcp_servers()}, timeout=120)
+            self.client.request(
+                "session/load",
+                {"sessionId": agent_session, "cwd": str(ROOT), "mcpServers": acp.mcp_servers()},
+                timeout=120,
+            )
         finally:
             updates, self._collect = self._collect, None
         self.acp_id, self.mode = agent_session, None
@@ -251,15 +269,17 @@ class AgentSession:
         """Send a slash command (e.g. /undo 2) without showing its output."""
         self._collect = []
         try:
-            self.client.request("session/prompt", {"sessionId": self.acp_id, "prompt": [{"type": "text", "text": text}]},
-                                timeout=120)
+            self.client.request(
+                "session/prompt", {"sessionId": self.acp_id, "prompt": [{"type": "text", "text": text}]}, timeout=120
+            )
         finally:
             self._collect = None
 
     def _set(self, option: str, value: str):
         try:
-            self.client.request("session/set_config_option",
-                                {"sessionId": self.acp_id, "configId": option, "value": value}, timeout=30)
+            self.client.request(
+                "session/set_config_option", {"sessionId": self.acp_id, "configId": option, "value": value}, timeout=30
+            )
         except ACPError:
             pass  # an older agent without that option: carry on with its default
 
@@ -269,8 +289,15 @@ class AgentSession:
         self.client, self.acp_id = None, None
 
     # ---- a turn ----
-    def run(self, mode: str, message: str, page_history: list[dict] | None, cwd: str | None, emit,
-            agent_session: str | None = None):
+    def run(
+        self,
+        mode: str,
+        message: str,
+        page_history: list[dict] | None,
+        cwd: str | None,
+        emit,
+        agent_session: str | None = None,
+    ):
         """One message. `agent_session` is the Hermes session this chat is linked to (kept by the page)."""
         cfg = load()
         mode = mode if mode in acp.MODES else acp.DEFAULT
@@ -281,8 +308,14 @@ class AgentSession:
         self._turn_text, self._first_token, self._started = [], None, time.time()
         try:
             history = page_history if page_history is not None else self.history
-            first = not (self.client and self.client.alive and self.acp_id and self.agent == agent and self.cwd == cwd
-                         and (agent != "hermes" or not agent_session or agent_session == self.acp_id))
+            first = not (
+                self.client
+                and self.client.alive
+                and self.acp_id
+                and self.agent == agent
+                and self.cwd == cwd
+                and (agent != "hermes" or not agent_session or agent_session == self.acp_id)
+            )
             if first:
                 attached = False
                 if agent == "hermes" and agent_session:
@@ -314,21 +347,35 @@ class AgentSession:
                     self._set("mode", m.get("opencode_mode", "build"))
                 parts.append(acp.instruction(mode, cwd, first=first))
             if extra:
-                parts.append(REPLAY + "\n" + "\n\n".join(
-                    f"{'Vivaan' if h['role'] == 'user' else 'You'}: {h['content']}" for h in extra))
+                parts.append(
+                    REPLAY
+                    + "\n"
+                    + "\n\n".join(f"{'Vivaan' if h['role'] == 'user' else 'You'}: {h['content']}" for h in extra)
+                )
             self.mode = mode
-            r = self.client.request("session/prompt", {"sessionId": self.acp_id,
-                                                       "prompt": [{"type": "text", "text": prompt_text(message, parts)}]},
-                                    timeout=None)
+            r = self.client.request(
+                "session/prompt",
+                {"sessionId": self.acp_id, "prompt": [{"type": "text", "text": prompt_text(message, parts)}]},
+                timeout=None,
+            )
             reply = "".join(self._turn_text).strip()
-            self.history = list(history) + [{"role": "user", "content": message}, {"role": "assistant", "content": reply}]
+            self.history = list(history) + [
+                {"role": "user", "content": message},
+                {"role": "assistant", "content": reply},
+            ]
             usage = r.get("usage") or {}
             secs = time.time() - self._started
             out = usage.get("outputTokens") or 0
             gen = secs - (self._first_token or 0)
-            emit({"type": "stats", "tokens": out, "secs": round(secs, 1),
-                  "ttft": round(self._first_token, 2) if self._first_token is not None else None,
-                  "tps": round(out / gen, 1) if out and gen > 0.2 else None})
+            emit(
+                {
+                    "type": "stats",
+                    "tokens": out,
+                    "secs": round(secs, 1),
+                    "ttft": round(self._first_token, 2) if self._first_token is not None else None,
+                    "tps": round(out / gen, 1) if out and gen > 0.2 else None,
+                }
+            )
             emit({"type": "stopped"} if r.get("stopReason") == "cancelled" else {"type": "done"})
         except Exception as e:
             if not (self.client and self.client.alive):
@@ -366,8 +413,12 @@ class AgentSession:
         cid = str(call.get("toolCallId") or f"perm{time.time_ns()}")
         options = params.get("options") or []
         slot = self.pending[cid] = {"event": threading.Event(), "decision": None}
-        ev = {"type": "tool", "id": cid, "status": "pending",
-              "reason": f"Wants to: {call['title']}" if call.get("title") else "Asks before running"}
+        ev = {
+            "type": "tool",
+            "id": cid,
+            "status": "pending",
+            "reason": f"Wants to: {call['title']}" if call.get("title") else "Asks before running",
+        }
         if call.get("rawInput") is not None:
             ev["args"] = _args(call["rawInput"])
         self.emit(ev)
@@ -376,8 +427,11 @@ class AgentSession:
         decision = slot["decision"]
         if decision is None:
             return {"outcome": {"outcome": "cancelled"}}
-        want = {"approve": ["allow_once", "allow_always"], "approve_all": ["allow_always", "allow_once"],
-                "deny": ["reject_once", "reject_always"]}[decision]
+        want = {
+            "approve": ["allow_once", "allow_always"],
+            "approve_all": ["allow_always", "allow_once"],
+            "deny": ["reject_once", "reject_always"],
+        }[decision]
         pick = next((o for k in want for o in options if o.get("kind") == k), None)
         if not pick:
             return {"outcome": {"outcome": "cancelled"}}
@@ -468,19 +522,45 @@ def hermes_sessions(cfg) -> list[dict]:
     db = sqlite3.connect(f"file:{_state_db(cfg)}?mode=ro", uri=True, timeout=5)
     try:
         cols = {r[1] for r in db.execute("pragma table_info(sessions)")}
-        want = [c for c in ("id", "title", "created_source", "source", "last_activity_at", "started_at",
-                            "message_count", "archived", "hidden", "parent_session_id") if c in cols]
+        want = [
+            c
+            for c in (
+                "id",
+                "title",
+                "created_source",
+                "source",
+                "last_activity_at",
+                "started_at",
+                "message_count",
+                "archived",
+                "hidden",
+                "parent_session_id",
+            )
+            if c in cols
+        ]
         rows = [dict(zip(want, r)) for r in db.execute(f"select {', '.join(want)} from sessions")]
     finally:
         db.close()
     out = []
     for r in rows:
         src = r.get("created_source") or r.get("source") or "?"
-        if (not r.get("message_count") or r.get("archived") or r.get("hidden") or r.get("parent_session_id")
-                or src in HIDDEN_SOURCES):
+        if (
+            not r.get("message_count")
+            or r.get("archived")
+            or r.get("hidden")
+            or r.get("parent_session_id")
+            or src in HIDDEN_SOURCES
+        ):
             continue
-        out.append({"id": r["id"], "title": r.get("title") or "Untitled", "source": src, "acp": src == "acp",
-                    "updated": r.get("last_activity_at") or r.get("started_at") or 0})
+        out.append(
+            {
+                "id": r["id"],
+                "title": r.get("title") or "Untitled",
+                "source": src,
+                "acp": src == "acp",
+                "updated": r.get("last_activity_at") or r.get("started_at") or 0,
+            }
+        )
     out.sort(key=lambda x: float(x["updated"] or 0), reverse=True)
     return out
 
@@ -530,8 +610,13 @@ def export_messages(rows: list[dict]) -> list[dict]:
                     args = json.loads(fn.get("arguments") or "{}")
                 except (ValueError, TypeError):
                     args = {"input": fn.get("arguments")}
-                step = {"kind": "tool", "id": str(c.get("id") or len(tools)), "tool": tool_name(fn.get("name") or "tool"),
-                        "args": _args(args), "status": "ok"}
+                step = {
+                    "kind": "tool",
+                    "id": str(c.get("id") or len(tools)),
+                    "tool": tool_name(fn.get("name") or "tool"),
+                    "args": _args(args),
+                    "status": "ok",
+                }
                 tools[step["id"]] = step
                 st.append(step)
         elif role == "tool":
@@ -549,7 +634,7 @@ class ChatIn(BaseModel):
     session: str
     message: str
     mode: str = acp.DEFAULT
-    cwd: str | None = None       # Code mode's folder
+    cwd: str | None = None  # Code mode's folder
     agent_session: str | None = None  # the Hermes session this chat is linked to
     history: list | None = None  # the conversation as the page has it
 
@@ -557,8 +642,11 @@ class ChatIn(BaseModel):
 def _clean_history(h):
     if h is None:
         return None
-    return [{"role": m["role"], "content": str(m.get("content") or "")} for m in h
-            if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content")]
+    return [
+        {"role": m["role"], "content": str(m.get("content") or "")}
+        for m in h
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content")
+    ]
 
 
 @router.post("/chat")
@@ -600,8 +688,9 @@ def chat(c: ChatIn):
                 break
             yield f"data: {json.dumps(ev, default=str)}\n\n"
 
-    return StreamingResponse(stream(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
 
 
 class ApproveIn(BaseModel):
@@ -700,9 +789,14 @@ def status():
             found[agent] = bool(acp.command(cfg, agent)[0])
         except FileNotFoundError:
             found[agent] = False
-    return {"modes": acp.public(), "default": acp.DEFAULT, "code_dir": acp.code_dir(cfg), "installed": found,
-            "running": [s.id for s in SESSIONS.values() if s.running],
-            "agents_open": sum(1 for s in SESSIONS.values() if s.client and s.client.alive)}
+    return {
+        "modes": acp.public(),
+        "default": acp.DEFAULT,
+        "code_dir": acp.code_dir(cfg),
+        "installed": found,
+        "running": [s.id for s in SESSIONS.values() if s.running],
+        "agents_open": sum(1 for s in SESSIONS.values() if s.client and s.client.alive),
+    }
 
 
 # ---- Chat tab history on disk: one JSON file per chat in data/chats/, so chats survive a browser reset or a restart.

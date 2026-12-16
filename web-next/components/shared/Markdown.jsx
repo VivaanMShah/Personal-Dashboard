@@ -3,29 +3,50 @@
 // `code`, **bold**, *italic* and [links](https://...). Builds React elements, never raw HTML.
 import { useState } from "react";
 
-const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s)<>]+[^\s)<>.,;:!?'"]|\*[^*\s][^*\n]*\*|_[^_\s][^_\n]*_)/g;
+const INLINE =
+  /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s)<>]+[^\s)<>.,;:!?'"]|\*[^*\s][^*\n]*\*|_[^_\s][^_\n]*_)/g;
 
 function inline(text, key = "") {
-  return String(text).split(INLINE).map((part, i) => {
-    const k = `${key}-${i}`;
-    if (i % 2 === 0) return part;
-    if (part.startsWith("`")) return <code key={k}>{part.slice(1, -1)}</code>;
-    if (part.startsWith("**") || part.startsWith("__")) return <b key={k}>{inline(part.slice(2, -2), k)}</b>;
-    if (part.startsWith("[")) {
-      const m = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(part);
-      return m ? <a key={k} href={m[2]} target="_blank" rel="noreferrer">{m[1]}</a> : part;
-    }
-    if (part.startsWith("http")) return <a key={k} href={part} target="_blank" rel="noreferrer">{part.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)}</a>;
-    return <i key={k}>{part.slice(1, -1)}</i>;
-  });
+  return String(text)
+    .split(INLINE)
+    .map((part, i) => {
+      const k = `${key}-${i}`;
+      if (i % 2 === 0) return part;
+      if (part.startsWith("`")) return <code key={k}>{part.slice(1, -1)}</code>;
+      if (part.startsWith("**") || part.startsWith("__")) return <b key={k}>{inline(part.slice(2, -2), k)}</b>;
+      if (part.startsWith("[")) {
+        const m = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(part);
+        return m ? (
+          <a key={k} href={m[2]} target="_blank" rel="noreferrer">
+            {m[1]}
+          </a>
+        ) : (
+          part
+        );
+      }
+      if (part.startsWith("http"))
+        return (
+          <a key={k} href={part} target="_blank" rel="noreferrer">
+            {part.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)}
+          </a>
+        );
+      return <i key={k}>{part.slice(1, -1)}</i>;
+    });
 }
 
 const LIST = /^\s*([-*•]|\d+[.)])\s+/;
-const row = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+const row = (l) =>
+  l
+    .trim()
+    .replace(/^\||\|$/g, "")
+    .split("|")
+    .map((c) => c.trim());
 
 function blocks(text) {
   const out = [];
-  const lines = String(text || "").replace(/\r/g, "").split("\n");
+  const lines = String(text || "")
+    .replace(/\r/g, "")
+    .split("\n");
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -61,7 +82,8 @@ function blocks(text) {
       i++;
     } else {
       const para = [];
-      while (i < lines.length && lines[i].trim() && !/^```|^\s*>|^#{1,6}\s+/.test(lines[i]) && !LIST.test(lines[i])) para.push(lines[i++]);
+      while (i < lines.length && lines[i].trim() && !/^```|^\s*>|^#{1,6}\s+/.test(lines[i]) && !LIST.test(lines[i]))
+        para.push(lines[i++]);
       out.push({ t: "p", body: para.join("\n") });
     }
   }
@@ -74,9 +96,19 @@ function Code({ lang, body }) {
     <div className="md-code">
       <div className="md-code-h">
         <span>{lang || "code"}</span>
-        <button onClick={() => { navigator.clipboard?.writeText(body); setOk(true); setTimeout(() => setOk(false), 1200); }}>{ok ? "Copied" : "Copy"}</button>
+        <button
+          onClick={() => {
+            navigator.clipboard?.writeText(body);
+            setOk(true);
+            setTimeout(() => setOk(false), 1200);
+          }}
+        >
+          {ok ? "Copied" : "Copy"}
+        </button>
       </div>
-      <pre><code>{body}</code></pre>
+      <pre>
+        <code>{body}</code>
+      </pre>
     </div>
   );
 }
@@ -93,16 +125,44 @@ export default function Markdown({ text }) {
           return (
             <div key={n} className="md-table">
               <table>
-                <thead><tr>{b.head.map((c, j) => <th key={j}>{inline(c, `${n}h${j}`)}</th>)}</tr></thead>
-                <tbody>{b.rows.map((r, j) => <tr key={j}>{r.map((c, x) => <td key={x}>{inline(c, `${n}.${j}.${x}`)}</td>)}</tr>)}</tbody>
+                <thead>
+                  <tr>
+                    {b.head.map((c, j) => (
+                      <th key={j}>{inline(c, `${n}h${j}`)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.rows.map((r, j) => (
+                    <tr key={j}>
+                      {r.map((c, x) => (
+                        <td key={x}>{inline(c, `${n}.${j}.${x}`)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
           );
         if (b.t === "ul" || b.t === "ol") {
           const L = b.t;
-          return <L key={n}>{b.items.map((it, j) => <li key={j}>{inline(it, `${n}.${j}`)}</li>)}</L>;
+          return (
+            <L key={n}>
+              {b.items.map((it, j) => (
+                <li key={j}>{inline(it, `${n}.${j}`)}</li>
+              ))}
+            </L>
+          );
         }
-        return <p key={n}>{b.body.split("\n").flatMap((ln, j) => (j ? [<br key={`br${j}`} />, ...[].concat(inline(ln, `${n}.${j}`))] : [].concat(inline(ln, `${n}.${j}`))))}</p>;
+        return (
+          <p key={n}>
+            {b.body
+              .split("\n")
+              .flatMap((ln, j) =>
+                j ? [<br key={`br${j}`} />, ...[].concat(inline(ln, `${n}.${j}`))] : [].concat(inline(ln, `${n}.${j}`)),
+              )}
+          </p>
+        );
       })}
     </div>
   );

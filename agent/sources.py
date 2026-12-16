@@ -1,23 +1,22 @@
-"""Data sources, one file per service. Each fetch returns a list of dicts; refresh.py runs them in parallel.
-"""
+"""Data sources, one file per service. Each fetch returns a list of dicts; refresh.py runs them in parallel."""
 
-import logging
-import threading
-import pandas as pd
-import yfinance as yf
 import html
+import logging
 import re
-from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlparse
-import feedparser
-import requests
-from datetime import date, datetime, timedelta, timezone
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime, timedelta
+from urllib.parse import urlparse
+
+import feedparser
+import pandas as pd
+import requests
+import yfinance as yf
+
 from .config import SECRETS, resolve
 
-
 # ---- Data sources, one file per service. Each fetch returns a list of dicts; refresh.py runs them in parallel.
-
 
 
 # ---- Quotes from Yahoo Finance via yfinance (no API key).
@@ -27,9 +26,16 @@ logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 YF_LOCK = threading.Lock()
 
 NAMES = {
-    "^GSPC": "S&P 500", "^IXIC": "Nasdaq", "^DJI": "Dow", "^RUT": "Russell 2000",
-    "^VIX": "VIX", "^TNX": "10Y yield", "DX-Y.NYB": "Dollar idx", "CL=F": "WTI oil",
-    "GC=F": "Gold", "BTC-USD": "Bitcoin",
+    "^GSPC": "S&P 500",
+    "^IXIC": "Nasdaq",
+    "^DJI": "Dow",
+    "^RUT": "Russell 2000",
+    "^VIX": "VIX",
+    "^TNX": "10Y yield",
+    "DX-Y.NYB": "Dollar idx",
+    "CL=F": "WTI oil",
+    "GC=F": "Gold",
+    "BTC-USD": "Bitcoin",
 }
 
 
@@ -37,7 +43,9 @@ def fetch_market(symbols):
     if not symbols:
         return []
     with YF_LOCK:
-        df = yf.download(symbols, period="5d", interval="1d", progress=False, auto_adjust=False, group_by="ticker", threads=True)
+        df = yf.download(
+            symbols, period="5d", interval="1d", progress=False, auto_adjust=False, group_by="ticker", threads=True
+        )
     out = []
     for s in symbols:
         try:
@@ -45,11 +53,15 @@ def fetch_market(symbols):
             if len(closes) < 2:
                 continue
             last, prev = float(closes.iloc[-1]), float(closes.iloc[-2])
-            out.append({
-                "symbol": s, "name": NAMES.get(s, s), "price": round(last, 2),
-                "change_pct": round((last / prev - 1) * 100, 2),
-                "asof": str(closes.index[-1].date()),
-            })
+            out.append(
+                {
+                    "symbol": s,
+                    "name": NAMES.get(s, s),
+                    "price": round(last, 2),
+                    "change_pct": round((last / prev - 1) * 100, 2),
+                    "asof": str(closes.index[-1].date()),
+                }
+            )
         except Exception:
             continue
     if not out:
@@ -80,16 +92,29 @@ def _parse(r, url, n):
     feed = feedparser.parse(r.content)
     src = feed.feed.get("title") or urlparse(url).netloc
     return [
-        {"title": e.get("title", "").strip(), "url": e.get("link"), "source": _short(src, url),
-         "published": e.get("published") or e.get("updated", ""),
-         "summary": _summary(e), "image": _image(e)}
+        {
+            "title": e.get("title", "").strip(),
+            "url": e.get("link"),
+            "source": _short(src, url),
+            "published": e.get("published") or e.get("updated", ""),
+            "summary": _summary(e),
+            "image": _image(e),
+        }
         for e in feed.entries[:n]
     ]
 
 
 TAGS = re.compile(r"<[^>]+>")
-SHORT = {"cnbc.com": "CNBC", "marketwatch.com": "MarketWatch", "bbc.co.uk": "BBC", "bbci.co.uk": "BBC",
-         "npr.org": "NPR", "aljazeera.com": "Al Jazeera", "reuters.com": "Reuters", "apnews.com": "AP"}
+SHORT = {
+    "cnbc.com": "CNBC",
+    "marketwatch.com": "MarketWatch",
+    "bbc.co.uk": "BBC",
+    "bbci.co.uk": "BBC",
+    "npr.org": "NPR",
+    "aljazeera.com": "Al Jazeera",
+    "reuters.com": "Reuters",
+    "apnews.com": "AP",
+}
 
 
 def _short(title, url):
@@ -141,9 +166,13 @@ def fetch_news(feeds, per_feed=6):
 # ---- Carmen (Canvas) assignments: API token if set, else the calendar .ics feed.
 # Guess what kind of work an item is from its title (the .ics feed has no type).
 KINDS = [
-    ("exam", r"\b(exam|midterm|final)\b"), ("quiz", r"\bquiz"), ("lab", r"\blab\b|post ?lab|pre ?lab"),
-    ("project", r"\bproject|\bsdp\b|\bmilestone"), ("homework", r"\b(hw|homework|assignment|problem set|pset)\b"),
-    ("reading", r"\bread(ing)?\b|\bchapter\b"), ("discussion", r"\bdiscussion|\breply"),
+    ("exam", r"\b(exam|midterm|final)\b"),
+    ("quiz", r"\bquiz"),
+    ("lab", r"\blab\b|post ?lab|pre ?lab"),
+    ("project", r"\bproject|\bsdp\b|\bmilestone"),
+    ("homework", r"\b(hw|homework|assignment|problem set|pset)\b"),
+    ("reading", r"\bread(ing)?\b|\bchapter\b"),
+    ("discussion", r"\bdiscussion|\breply"),
 ]
 
 
@@ -168,7 +197,7 @@ def fetch_carmen(cfg):
 
 
 def _api(c):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     start = now - timedelta(days=7)  # catch work that's past due but still missing
     end = now + timedelta(days=c.get("days_ahead", 21))
     r = requests.get(
@@ -188,15 +217,18 @@ def _api(c):
         missing = isinstance(sub, dict) and bool(sub.get("missing"))
         if due and due < now.isoformat() and not missing:
             continue  # past and not flagged missing: nothing to do
-        out.append({
-            "source": "carmen", "title": p.get("title", "?"),
-            "course": it.get("context_name", ""),
-            "due": due,
-            "url": c["base_url"].rstrip("/") + it.get("html_url", ""),
-            "kind": kind_of(p.get("title", ""), it.get("plannable_type", "")),
-            "points": p.get("points_possible"),
-            "missing": missing,
-        })
+        out.append(
+            {
+                "source": "carmen",
+                "title": p.get("title", "?"),
+                "course": it.get("context_name", ""),
+                "due": due,
+                "url": c["base_url"].rstrip("/") + it.get("html_url", ""),
+                "kind": kind_of(p.get("title", ""), it.get("plannable_type", "")),
+                "points": p.get("points_possible"),
+                "missing": missing,
+            }
+        )
     return sorted(out, key=lambda x: x["due"] or "")
 
 
@@ -206,15 +238,15 @@ def _ics(c):
     r = requests.get(c["ics_url"], timeout=20)
     r.raise_for_status()
     cal = Calendar.from_ical(r.content)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     end = now + timedelta(days=c.get("days_ahead", 21))
     out = []
     for ev in cal.walk("VEVENT"):
         dt = ev.get("DTSTART").dt
         if isinstance(dt, date) and not isinstance(dt, datetime):
-            dt = datetime(dt.year, dt.month, dt.day, 23, 59, tzinfo=timezone.utc)
+            dt = datetime(dt.year, dt.month, dt.day, 23, 59, tzinfo=UTC)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
         # keep just-passed deadlines for a while so the page can ask "did you hand it in?"
         if not (now - timedelta(hours=c.get("keep_past_hours", 48)) <= dt <= end):
             continue
@@ -222,10 +254,16 @@ def _ics(c):
         course = ""
         if summary.endswith("]") and "[" in summary:  # Canvas format: "HW 5 [CSE 2221]"
             summary, course = summary[: summary.rfind("[")].strip(), summary[summary.rfind("[") + 1 : -1]
-        out.append({
-            "source": "carmen", "title": summary, "course": course,
-            "due": dt.isoformat(), "url": str(ev.get("URL", "")), "kind": kind_of(summary),
-        })
+        out.append(
+            {
+                "source": "carmen",
+                "title": summary,
+                "course": course,
+                "due": dt.isoformat(),
+                "url": str(ev.get("URL", "")),
+                "kind": kind_of(summary),
+            }
+        )
     return sorted(out, key=lambda x: x["due"])
 
 
@@ -286,14 +324,18 @@ def fetch_notion(cfg):
             status = _text(props.get(n.get("status_prop", "Status")))
             if status.lower() in done:
                 continue
-            out.append({
-                "source": "notion", "id": page.get("id"),
-                "title": _text(props.get(n.get("title_prop", "Name"))) or "(untitled)",
-                "due": _text(props.get(n.get("date_prop", "Due"))) or None,
-                "status": status, "url": page.get("url"),
-                "priority": _text(props.get(n.get("priority_prop", "Priority"))) or None,
-                "type": _text(props.get(n.get("type_prop", "Task Type"))) or None,
-            })
+            out.append(
+                {
+                    "source": "notion",
+                    "id": page.get("id"),
+                    "title": _text(props.get(n.get("title_prop", "Name"))) or "(untitled)",
+                    "due": _text(props.get(n.get("date_prop", "Due"))) or None,
+                    "status": status,
+                    "url": page.get("url"),
+                    "priority": _text(props.get(n.get("priority_prop", "Priority"))) or None,
+                    "type": _text(props.get(n.get("type_prop", "Task Type"))) or None,
+                }
+            )
         if not data.get("has_more"):
             break
         cursor = data.get("next_cursor")
@@ -310,7 +352,11 @@ def meta(cfg):
 
     def opts(name):
         p = props.get(name) or {}
-        return [o["name"] for o in (p.get(p.get("type"), {}) or {}).get("options", [])] if p.get("type") in ("select", "status") else []
+        return (
+            [o["name"] for o in (p.get(p.get("type"), {}) or {}).get("options", [])]
+            if p.get("type") in ("select", "status")
+            else []
+        )
 
     sp = n.get("status_prop", "Status")
     val = {
@@ -353,7 +399,12 @@ def create(cfg, title, due=None, priority=None, task_type=None):
     start = n.get("new_status")
     if start and (start in m["statuses"]):
         props[n.get("status_prop", "Status")] = _status_value(m["status_kind"], start)
-    r = requests.post(f"{API}/pages", headers=_headers(n), json={"parent": {"database_id": n["database_id"]}, "properties": props}, timeout=20)
+    r = requests.post(
+        f"{API}/pages",
+        headers=_headers(n),
+        json={"parent": {"database_id": n["database_id"]}, "properties": props},
+        timeout=20,
+    )
     page = _check(r)
     return {"id": page.get("id"), "url": page.get("url")}
 
@@ -452,20 +503,33 @@ def calendar(cfg):
 
     g = cfg["google"]
     svc = build("calendar", "v3", credentials=get_creds(cfg), cache_discovery=False)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     end = now + timedelta(days=g.get("calendar_days_ahead", 7))
     out = []
     for cal_id in g.get("calendar_ids", ["primary"]):
-        res = svc.events().list(
-            calendarId=cal_id, timeMin=now.isoformat(), timeMax=end.isoformat(),
-            singleEvents=True, orderBy="startTime", maxResults=40,
-        ).execute()
+        res = (
+            svc.events()
+            .list(
+                calendarId=cal_id,
+                timeMin=now.isoformat(),
+                timeMax=end.isoformat(),
+                singleEvents=True,
+                orderBy="startTime",
+                maxResults=40,
+            )
+            .execute()
+        )
         for e in res.get("items", []):
             start = e["start"].get("dateTime") or e["start"].get("date")
-            out.append({
-                "source": "calendar", "title": e.get("summary", "(no title)"),
-                "due": start, "url": e.get("htmlLink"), "where": e.get("location", ""),
-            })
+            out.append(
+                {
+                    "source": "calendar",
+                    "title": e.get("summary", "(no title)"),
+                    "due": start,
+                    "url": e.get("htmlLink"),
+                    "where": e.get("location", ""),
+                }
+            )
     return sorted(out, key=lambda x: x["due"] or "")
 
 
@@ -486,24 +550,61 @@ def gmail(cfg, judge=None):
     g = cfg["google"]
     q = re.sub(r"\bis:(un)?read\b", "", g["gmail_query"]).strip()
     svc = build("gmail", "v1", credentials=get_creds(cfg), cache_discovery=False)
-    ids = [m["id"] for m in svc.users().messages().list(userId="me", q=q, maxResults=g.get("gmail_scan", 50)).execute().get("messages", [])]
-    unread = {m["id"] for m in svc.users().messages().list(userId="me", q=q + " is:unread", maxResults=g.get("gmail_scan", 50)).execute().get("messages", [])}
+    ids = [
+        m["id"]
+        for m in svc.users()
+        .messages()
+        .list(userId="me", q=q, maxResults=g.get("gmail_scan", 50))
+        .execute()
+        .get("messages", [])
+    ]
+    unread = {
+        m["id"]
+        for m in svc.users()
+        .messages()
+        .list(userId="me", q=q + " is:unread", maxResults=g.get("gmail_scan", 50))
+        .execute()
+        .get("messages", [])
+    }
     rules = email_filter.load_rules()
     people, hidden = [], []
     for mid in ids:
         if mid not in _meta:
-            msg = svc.users().messages().get(
-                userId="me", id=mid, format="metadata",
-                metadataHeaders=["From", "Subject", "Date", "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"],
-            ).execute()
-            _meta[mid] = ({x["name"]: x["value"] for x in msg["payload"]["headers"]},
-                          [l for l in msg.get("labelIds", []) if l != "UNREAD"], msg.get("snippet", ""))
+            msg = (
+                svc.users()
+                .messages()
+                .get(
+                    userId="me",
+                    id=mid,
+                    format="metadata",
+                    metadataHeaders=[
+                        "From",
+                        "Subject",
+                        "Date",
+                        "List-Unsubscribe",
+                        "List-Id",
+                        "Precedence",
+                        "Auto-Submitted",
+                    ],
+                )
+                .execute()
+            )
+            _meta[mid] = (
+                {x["name"]: x["value"] for x in msg["payload"]["headers"]},
+                [l for l in msg.get("labelIds", []) if l != "UNREAD"],
+                msg.get("snippet", ""),
+            )
         h, labels, snippet = _meta[mid]
         name, addr = parseaddr(h.get("From", ""))
         item = {
-            "source": "gmail", "id": mid, "title": h.get("Subject", "(no subject)"),
-            "from": (name or addr).strip().strip('"'), "from_email": addr.lower(),
-            "snippet": snippet[:300], "date": h.get("Date", ""), "unread": mid in unread,
+            "source": "gmail",
+            "id": mid,
+            "title": h.get("Subject", "(no subject)"),
+            "from": (name or addr).strip().strip('"'),
+            "from_email": addr.lower(),
+            "snippet": snippet[:300],
+            "date": h.get("Date", ""),
+            "unread": mid in unread,
             "url": f"https://mail.google.com/mail/u/0/#inbox/{mid}",
         }
         why = email_filter.rule_check(h, labels, rules)

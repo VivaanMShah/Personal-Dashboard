@@ -32,7 +32,12 @@ export default function RootLayout({ children }) {
           rel="stylesheet"
         />
         {/* behind a prefix (/hermes) the URL must end in / or relative asset paths resolve to the host root */}
-        <script dangerouslySetInnerHTML={{ __html: '(function(l){var p=l.pathname;if(p.slice(-1)!=="/"&&p.slice(-5)!==".html")l.replace(p+"/"+l.search+l.hash)})(location)' }} />
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              '(function(l){var p=l.pathname;if(p.slice(-1)!=="/"&&p.slice(-5)!==".html")l.replace(p+"/"+l.search+l.hash)})(location)',
+          }}
+        />
         {/* apply saved theme/accent before first paint (no flash); full prefs load from /api/ui after */}
         <script
           dangerouslySetInnerHTML={{

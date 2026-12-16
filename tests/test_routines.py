@@ -1,4 +1,5 @@
 """Phase 4: alerts + routines (no network, no toasts: a fake sender records everything)."""
+
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -36,9 +37,13 @@ class Rec:
 
 
 def test_due_within_24h_only():
-    s = snap(tasks=[{"source": "carmen", "title": "EWA 10", "due": iso(NOW + timedelta(hours=5))},
-                    {"source": "carmen", "title": "Later", "due": iso(NOW + timedelta(hours=30))},
-                    {"source": "carmen", "title": "Past", "due": iso(NOW - timedelta(hours=1))}])
+    s = snap(
+        tasks=[
+            {"source": "carmen", "title": "EWA 10", "due": iso(NOW + timedelta(hours=5))},
+            {"source": "carmen", "title": "Later", "due": iso(NOW + timedelta(hours=30))},
+            {"source": "carmen", "title": "Past", "due": iso(NOW - timedelta(hours=1))},
+        ]
+    )
     al = alerts.find_alerts(s, NOW, CFG)
     assert [a["title"] for a in al] == ["Due in 5h: EWA 10"]
     assert "Nov 25 2026" in al[0]["message"]
@@ -51,15 +56,23 @@ def test_utc_due_converted_to_local():
 
 
 def test_watchlist_move_threshold():
-    s = snap(watchlist=[{"symbol": "NVDA", "name": "NVDA", "price": 149.3, "change_pct": -3.91, "asof": "2026-11-25"},
-                        {"symbol": "AAPL", "name": "AAPL", "price": 200, "change_pct": 1.2, "asof": "2026-11-25"}])
+    s = snap(
+        watchlist=[
+            {"symbol": "NVDA", "name": "NVDA", "price": 149.3, "change_pct": -3.91, "asof": "2026-11-25"},
+            {"symbol": "AAPL", "name": "AAPL", "price": 200, "change_pct": 1.2, "asof": "2026-11-25"},
+        ]
+    )
     al = alerts.find_alerts(s, NOW, CFG)
     assert len(al) == 1 and al[0]["title"] == "NVDA -3.91%" and "as of 2026-11-25" in al[0]["message"]
 
 
 def test_calendar_15_min():
-    s = snap(calendar=[{"title": "Lab", "due": iso(NOW + timedelta(minutes=10)), "where": "Hitchcock"},
-                       {"title": "Later", "due": iso(NOW + timedelta(minutes=40))}])
+    s = snap(
+        calendar=[
+            {"title": "Lab", "due": iso(NOW + timedelta(minutes=10)), "where": "Hitchcock"},
+            {"title": "Later", "due": iso(NOW + timedelta(minutes=40))},
+        ]
+    )
     al = alerts.find_alerts(s, NOW, CFG)
     assert len(al) == 1 and al[0]["kind"] == "calendar" and "Hitchcock" in al[0]["message"]
 
@@ -109,11 +122,17 @@ def test_morning_brief_template_has_dates():
 
 def test_routine_uses_local_model_not_claude():
     class LLM:
-        def __init__(self): self.seen = []
-        def complete(self, msgs): self.seen.append(msgs); return {"content": "short recap"}
+        def __init__(self):
+            self.seen = []
+
+        def complete(self, msgs):
+            self.seen.append(msgs)
+            return {"content": "short recap"}
+
     llm = LLM()
-    title, body = alerts.routine_text("market", snap(market=[{"name": "S&P", "price": 1, "change_pct": 0.5, "asof": "2026-11-25"}]),
-                                        NOW, llm)
+    title, body = alerts.routine_text(
+        "market", snap(market=[{"name": "S&P", "price": 1, "change_pct": 0.5, "asof": "2026-11-25"}]), NOW, llm
+    )
     assert body == "short recap" and "as of 2026-11-25" in llm.seen[0][1]["content"]
 
 
@@ -124,8 +143,11 @@ def test_market_routine_refreshes_first():
 
 
 # ---- deadline reminders: 24h + 3h stages, exams, quiet hours ----
-RCFG = {"alerts": {"due_reminders": [24, 3], "exam_reminder_hours": 48, "quiet_hours": "23:30-07:30"}, "routines": [],
-        "server": {"port": 8787}}
+RCFG = {
+    "alerts": {"due_reminders": [24, 3], "exam_reminder_hours": 48, "quiet_hours": "23:30-07:30"},
+    "routines": [],
+    "server": {"port": 8787},
+}
 
 
 def test_reminder_stages_fire_once_each():
@@ -176,14 +198,18 @@ def test_toast_xml_escapes_and_links():
     x = alerts.toast_xml("A & B", "line1\nline2", "http://127.0.0.1:8787/", "https://x.edu/?a=1&b=2")
     assert "A &amp; B" in x and "Open task" in x and "a=1&amp;b=2" in x and x.count("<text>") == 3
 
+
 def test_hermes_chat_platform():
     from agent.alerts import hermes_chat
+
     assert hermes_chat({}) == ""
     assert hermes_chat({"hermes_chat": "Discord"}) == "discord"
     assert hermes_chat({"telegram": True}) == "telegram"
 
+
 def test_discord_channel_routing():
     from agent.alerts import chat_target
+
     assert chat_target("discord", "due", {}) == "discord:#tasks"
     assert chat_target("discord", "breaking", {"alerts": {"channels": {"breaking": "#world"}}}) == "discord:#world"
     assert chat_target("discord", "custom", {"alerts": {"channels": {"custom": ""}}}) == "discord"
@@ -192,8 +218,13 @@ def test_discord_channel_routing():
 
 def test_chat_links_use_public_url():
     from agent.alerts import chat_links
+
     cfg = {"server": {"public_url": "https://pc.example.ts.net/hermes/"}}
-    al = {"kind": "due", "url": "https://canvas.example/a/1", "task": {"source": "notion", "key": "k1", "title": "Essay"}}
+    al = {
+        "kind": "due",
+        "url": "https://canvas.example/a/1",
+        "task": {"source": "notion", "key": "k1", "title": "Essay"},
+    }
     s = chat_links(al, cfg)
     assert "Mark done: <https://pc.example.ts.net/hermes/a/done?t=" in s and "127.0.0.1" not in s
     assert "Open: <https://canvas.example/a/1>" in s
@@ -202,7 +233,9 @@ def test_chat_links_use_public_url():
 
 def test_done_link_ignores_previewers():
     from types import SimpleNamespace
+
     from agent import tasks
+
     bot = SimpleNamespace(headers={"user-agent": "Mozilla/5.0 (compatible; Discordbot/2.0)"})
     r = tasks.link_done("bad", bot)
     assert r.status_code == 200 and b"browser" in r.body

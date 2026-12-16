@@ -3,7 +3,9 @@
 import sharp from "sharp";
 
 const art = (pad) => {
-  const s = 512, inner = s - pad * 2, r = inner * 0.2;
+  const s = 512,
+    inner = s - pad * 2,
+    r = inner * 0.2;
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}">
   <rect width="${s}" height="${s}" fill="#1e1e1e"/>
   <rect x="${pad + 14}" y="${pad + 14}" width="${inner - 14}" height="${inner - 14}" rx="${r}" fill="#111"/>

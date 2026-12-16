@@ -31,11 +31,37 @@ export const ACCENTS = {
 };
 
 // Look presets. bold = the thick-ink neo-brutalist skin; clean = soft cards, hairlines; mono = terminal-ish.
-export const STYLES = [["clean", "Clean"], ["bold", "Bold"], ["mono", "Mono"]];
-export const FONTS = [["auto", "Style default"], ["inter", "Inter"], ["grotesk", "Grotesk"], ["mono", "Mono"], ["serif", "Serif"]];
-export const RADII = [["sharp", "Sharp"], ["soft", "Soft"], ["round", "Round"]];
-export const TABS = [["today", "Today"], ["heatmap", "Markets"], ["chat", "Chat"]];
-export const MKT = { heatmap: "Heatmap", studio: "Research studio", portfolio: "Portfolio + lists", desk: "Feeds (news, events, moves, filings, ideas)", thesis: "Options thesis", signals: "Signal lab", journal: "Decision journal" };
+export const STYLES = [
+  ["clean", "Clean"],
+  ["bold", "Bold"],
+  ["mono", "Mono"],
+];
+export const FONTS = [
+  ["auto", "Style default"],
+  ["inter", "Inter"],
+  ["grotesk", "Grotesk"],
+  ["mono", "Mono"],
+  ["serif", "Serif"],
+];
+export const RADII = [
+  ["sharp", "Sharp"],
+  ["soft", "Soft"],
+  ["round", "Round"],
+];
+export const TABS = [
+  ["today", "Today"],
+  ["heatmap", "Markets"],
+  ["chat", "Chat"],
+];
+export const MKT = {
+  heatmap: "Heatmap",
+  studio: "Research studio",
+  portfolio: "Portfolio + lists",
+  desk: "Feeds (news, events, moves, filings, ideas)",
+  thesis: "Options thesis",
+  signals: "Signal lab",
+  journal: "Decision journal",
+};
 
 // Today is a grid of widgets, 6 columns wide. w = columns (2-6), h = rows (56px each).
 export const COLS = 6;
@@ -81,8 +107,12 @@ const CACHE = "dash-ui";
 /** Merge saved prefs onto defaults and make sure every widget appears exactly once with a sane size. */
 export function normalize(p) {
   p = { ...(p || {}) };
-  if ((p.layoutV || 1) < 3) { p.widgets = WIDGETS; }
-  delete p.left; delete p.right; delete p.bottom;
+  if ((p.layoutV || 1) < 3) {
+    p.widgets = WIDGETS;
+  }
+  delete p.left;
+  delete p.right;
+  delete p.bottom;
   const v4 = (p.layoutV || 1) < 4; // v4: Now + Decisions cards go on top
   const v5 = (p.layoutV || 1) < 5; // v5: Agent notes move up under Now/Decisions, full width
   const v6 = (p.layoutV || 1) < 6; // v6: the Autopilot card goes under Now/Decisions
@@ -91,9 +121,17 @@ export function normalize(p) {
   const clamp = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d);
   out.widgets = (Array.isArray(out.widgets) ? out.widgets : [])
     .filter((x) => x && CARDS[x.id] && !seen.has(x.id) && seen.add(x.id))
-    .map((x) => { const d = WIDGETS.find((y) => y.id === x.id); return { id: x.id, w: clamp(x.w, 2, COLS, d.w), h: clamp(x.h, 2, 18, d.h) }; });
+    .map((x) => {
+      const d = WIDGETS.find((y) => y.id === x.id);
+      return { id: x.id, w: clamp(x.w, 2, COLS, d.w), h: clamp(x.h, 2, 18, d.h) };
+    });
   const missing = WIDGETS.filter((d) => !seen.has(d.id)).map((d) => ({ ...d }));
-  out.widgets = v4 ? [...missing.filter((d) => ["now", "inbox"].includes(d.id)), ...out.widgets, ...missing.filter((d) => !["now", "inbox"].includes(d.id))]
+  out.widgets = v4
+    ? [
+        ...missing.filter((d) => ["now", "inbox"].includes(d.id)),
+        ...out.widgets,
+        ...missing.filter((d) => !["now", "inbox"].includes(d.id)),
+      ]
     : [...out.widgets, ...missing];
   if (v5) {
     const n = out.widgets.find((w) => w.id === "notes");
@@ -153,7 +191,9 @@ export function PrefsProvider({ children }) {
       if (cached) setPrefs(normalize(JSON.parse(cached)));
     } catch {}
     api("/api/ui")
-      .then((p) => { if (p && Object.keys(p).length) setPrefs(normalize(p)); })
+      .then((p) => {
+        if (p && Object.keys(p).length) setPrefs(normalize(p));
+      })
       .catch(() => {});
   }, []);
 
@@ -164,7 +204,9 @@ export function PrefsProvider({ children }) {
   const update = useCallback((patch) => {
     setPrefs((cur) => {
       const next = normalize({ ...cur, ...(typeof patch === "function" ? patch(cur) : patch) });
-      try { localStorage.setItem(CACHE, JSON.stringify(next)); } catch {}
+      try {
+        localStorage.setItem(CACHE, JSON.stringify(next));
+      } catch {}
       clearTimeout(timer.current);
       timer.current = setTimeout(() => api("/api/ui", "POST", next).catch(() => {}), 400);
       return next;

@@ -11,6 +11,7 @@
 
 Nothing is committed to git. Proposals live in data/selfedit/<id>/proposal.json.
 """
+
 import difflib
 import hashlib
 import json
@@ -25,7 +26,20 @@ from pathlib import Path
 from .config import DATA, ROOT
 
 DIR = DATA / "selfedit"
-SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "data", "secrets", ".next", "out", "__pycache__", ".idea", ".claude", ".pytest_cache"}
+SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "venv",
+    "node_modules",
+    "data",
+    "secrets",
+    ".next",
+    "out",
+    "__pycache__",
+    ".idea",
+    ".claude",
+    ".pytest_cache",
+}
 SKIP_FILES = {"config.toml", ".env"}
 TEXT = {".py", ".jsx", ".js", ".mjs", ".css", ".md", ".toml", ".json", ".html", ".txt", ".yml", ".yaml"}
 WRITE_TOOLS = re.compile(r"\b(edit|write|patch|multiedit|create)\b", re.I)
@@ -53,9 +67,13 @@ def _copy(dst: Path) -> dict[str, str]:
         shutil.copy2(ROOT / rel, t)
     nm = ROOT / "web-next" / "node_modules"
     if nm.exists() and os.name == "nt":  # the copy builds with the real node_modules (a junction, no copy)
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(dst / "web-next" / "node_modules"), str(nm)], capture_output=True)
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(dst / "web-next" / "node_modules"), str(nm)], capture_output=True
+        )
     # its own (empty) git repo, so OpenCode treats the copy as the project root instead of walking up to the real repo
-    subprocess.run(["git", "init", "-q"], cwd=dst, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    subprocess.run(
+        ["git", "init", "-q"], cwd=dst, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    )
     return files
 
 
@@ -97,8 +115,16 @@ def propose(request: str, source: str = "page", wait: bool = False) -> dict:
             raise RuntimeError(f"another change is still being built ({_running['id']})")
         pid = datetime.now().strftime("%Y%m%d-%H%M%S")
         _running["id"] = pid
-    p = _save({"id": pid, "request": request, "source": source, "status": "building", "created": datetime.now().isoformat(timespec="seconds"),
-               "log": []})
+    p = _save(
+        {
+            "id": pid,
+            "request": request,
+            "source": source,
+            "status": "building",
+            "created": datetime.now().isoformat(timespec="seconds"),
+            "log": [],
+        }
+    )
     t = threading.Thread(target=_build, args=(pid,), daemon=True, name=f"selfedit-{pid}")
     t.start()
     if wait:
@@ -128,6 +154,7 @@ def _inside(root: Path, args: dict) -> bool:
 
 def _build(pid: str, session_factory=None):
     from .hermes import chat
+
     p = get(pid)
     work = DIR / pid / "repo"
     log = p["log"]
@@ -142,7 +169,9 @@ def _build(pid: str, session_factory=None):
             if ev.get("type") == "tool" and ev.get("status") == "pending":
                 args = ev.get("args") if isinstance(ev.get("args"), dict) else {}
                 what = f"{ev.get('tool') or ''} {ev.get('reason') or ''}"
-                shell = "command" in args or re.search(r"\b(bash|shell|run|command|exec|terminal|webfetch|fetch)\b", what, re.I)
+                shell = "command" in args or re.search(
+                    r"\b(bash|shell|run|command|exec|terminal|webfetch|fetch)\b", what, re.I
+                )
                 paths = re.findall(r"[A-Za-z]:[\\/][^\s\"'<>|*?]*", what)  # e.g. "Wants to: C:\...\repo\web-next\"
                 writes = WRITE_TOOLS.search(what) or any(k in args for k in ("filePath", "file_path", "path")) or paths
                 ok = bool(writes) and not shell and _inside(work, args) and _inside(work, {"path": paths})
@@ -151,10 +180,12 @@ def _build(pid: str, session_factory=None):
             elif ev.get("type") == "error":
                 log.append(f"error: {ev.get('message')}"[:300])
 
-        prompt = (f"You are editing a copy of my personal dashboard (FastAPI backend in agent/, Next.js page in web-next/). "
-                  f"Read README.md and CLAUDE.md first for the layout. Make this change, keeping the existing style and patterns:\n\n"
-                  f"{request_text(p)}\n\nRules: only edit files; you can't run commands (they're denied), so don't try. Keep it small. "
-                  "When done, reply with a short summary of what you changed and which files.")
+        prompt = (
+            f"You are editing a copy of my personal dashboard (FastAPI backend in agent/, Next.js page in web-next/). "
+            f"Read README.md and CLAUDE.md first for the layout. Make this change, keeping the existing style and patterns:\n\n"
+            f"{request_text(p)}\n\nRules: only edit files; you can't run commands (they're denied), so don't try. Keep it small. "
+            "When done, reply with a short summary of what you changed and which files."
+        )
         try:
             s.run("code", prompt, [], str(work), emit)
             reply = s.history[-1]["content"] if s.history and s.history[-1]["role"] == "assistant" else ""
@@ -170,7 +201,11 @@ def _build(pid: str, session_factory=None):
             p.update(status="empty", finished=datetime.now().isoformat(timespec="seconds"))
             _save(p)
             _cleanup(pid)
-            _tell(p, "No files changed", f"OpenCode didn't change anything for: {p['request'][:200]}\n{p.get('summary', '')[:300]}")
+            _tell(
+                p,
+                "No files changed",
+                f"OpenCode didn't change anything for: {p['request'][:200]}\n{p.get('summary', '')[:300]}",
+            )
             return
         if any(c["path"].startswith("web-next/") for c in changed):
             p["preview_build"] = _npm_build(work / "web-next", log)
@@ -178,7 +213,11 @@ def _build(pid: str, session_factory=None):
         _save(p)
         _decision(p)
     except Exception as e:
-        p.update(status="failed", error=f"{type(e).__name__}: {e}"[:400], finished=datetime.now().isoformat(timespec="seconds"))
+        p.update(
+            status="failed",
+            error=f"{type(e).__name__}: {e}"[:400],
+            finished=datetime.now().isoformat(timespec="seconds"),
+        )
         _save(p)
         _cleanup(pid)
         _tell(p, "Dashboard change failed", p["error"])
@@ -196,12 +235,19 @@ def _diff(p, work: Path) -> list[dict]:
     for rel in sorted(set(base) | set(now)):
         if base.get(rel) == now.get(rel):
             continue
-        old = (ROOT / rel).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True) if rel in base else []
+        old = (
+            (ROOT / rel).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True) if rel in base else []
+        )
         new = (work / rel).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True) if rel in now else []
         d = "".join(difflib.unified_diff(old, new, f"a/{rel}", f"b/{rel}", n=2))
-        changed.append({"path": rel, "op": "add" if rel not in base else "delete" if rel not in now else "edit",
-                        "plus": sum(1 for x in d.splitlines() if x.startswith("+") and not x.startswith("+++")),
-                        "minus": sum(1 for x in d.splitlines() if x.startswith("-") and not x.startswith("---"))})
+        changed.append(
+            {
+                "path": rel,
+                "op": "add" if rel not in base else "delete" if rel not in now else "edit",
+                "plus": sum(1 for x in d.splitlines() if x.startswith("+") and not x.startswith("+++")),
+                "minus": sum(1 for x in d.splitlines() if x.startswith("-") and not x.startswith("---")),
+            }
+        )
         (DIR / p["id"] / "changes.diff").open("a", encoding="utf-8").write(d)
     p["changed"] = changed
     _save(p)
@@ -211,8 +257,15 @@ def _diff(p, work: Path) -> list[dict]:
 def _npm_build(web: Path, log: list) -> str:
     npm = shutil.which("npm") or "npm"
     try:
-        r = subprocess.run([npm, "run", "build"], cwd=web, capture_output=True, text=True, timeout=600, shell=os.name == "nt",
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        r = subprocess.run(
+            [npm, "run", "build"],
+            cwd=web,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            shell=os.name == "nt",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
     except Exception as e:
         log.append(f"build: {e}"[:300])
         return "failed"
@@ -223,22 +276,40 @@ def _npm_build(web: Path, log: list) -> str:
 
 
 def _decision(p):
-    from . import decisions
-    from . import alerts
+    from . import alerts, decisions
     from .config import load
+
     base = alerts.public_url(load())
     files = ", ".join(f"{c['path']} (+{c['plus']}/-{c['minus']})" for c in p["changed"][:8])
-    prev = f"\nPreview: <{base}/preview/{p['id']}/>" if base and p.get("preview_build") == "ok" else \
-        ("\nThe page didn't build in the copy, so applying it would break the page." if p.get("preview_build") == "failed" else "")
-    decisions.create("selfedit", p["id"], f"Dashboard change: {p['request'][:80]}",
-                     f"{(p.get('summary') or '').strip()[:600]}\nFiles: {files}{prev}",
-                     [{"id": "apply", "label": "Apply", "action": "selfedit", "style": "acc"}, {"id": "reject", "label": "Reject", "action": "selfedit"}],
-                     ctx={"proposal": p["id"]}, link=f"preview/{p['id']}/")
+    prev = (
+        f"\nPreview: <{base}/preview/{p['id']}/>"
+        if base and p.get("preview_build") == "ok"
+        else (
+            "\nThe page didn't build in the copy, so applying it would break the page."
+            if p.get("preview_build") == "failed"
+            else ""
+        )
+    )
+    decisions.create(
+        "selfedit",
+        p["id"],
+        f"Dashboard change: {p['request'][:80]}",
+        f"{(p.get('summary') or '').strip()[:600]}\nFiles: {files}{prev}",
+        [
+            {"id": "apply", "label": "Apply", "action": "selfedit", "style": "acc"},
+            {"id": "reject", "label": "Reject", "action": "selfedit"},
+        ],
+        ctx={"proposal": p["id"]},
+        link=f"preview/{p['id']}/",
+    )
 
 
 def _tell(p, title, msg):
     from . import alerts
-    alerts.push({"kind": "decision", "key": f"selfedit|{p['id']}|{p['status']}", "title": title, "message": msg}, quiet_ok=True)
+
+    alerts.push(
+        {"kind": "decision", "key": f"selfedit|{p['id']}|{p['status']}", "title": title, "message": msg}, quiet_ok=True
+    )
 
 
 def diff_text(pid: str) -> str:
@@ -254,7 +325,9 @@ def apply(pid: str) -> str:
     live = _files(ROOT)
     clash = [c["path"] for c in p["changed"] if live.get(c["path"]) != p["base"].get(c["path"])]
     if clash:
-        raise ValueError("these files changed since the copy was made, so it won't overwrite them: " + ", ".join(clash[:5]))
+        raise ValueError(
+            "these files changed since the copy was made, so it won't overwrite them: " + ", ".join(clash[:5])
+        )
     for c in p["changed"]:
         dst = ROOT / c["path"]
         if c["op"] == "delete":

@@ -7,6 +7,7 @@ Step 1, rules (free, no model): drop anything that looks like bulk or automated 
 Step 2, relevance (only for the few that pass, once per message, cached): your local model if loaded,
   else Claude Haiku, decides whether it needs you and writes a one-line summary.
 """
+
 import json
 import re
 from datetime import datetime, timedelta
@@ -22,14 +23,20 @@ ROBOT_LOCAL = re.compile(
     r"(^|[._+-])(no-?reply|do-?not-?reply|donotreply|mailer|daemon|news(letter)?s?|marketing|promo(tions)?|deals?|offers?|"
     r"notifications?|notify|alerts?|updates?|digest|info|hello|hi|team|support|help|billing|receipts?|orders?|"
     r"account(s)?|security|admin|bounce|feedback|community|events?|announce(ments)?|editors?|subscriptions?|members?)([._+-]|\d*$)",
-    re.I)
+    re.I,
+)
 # account-security mail matters even though it's automated (Gmail files it under Updates)
-SECURITY = re.compile(r"\b(new (login|log-in|sign-?in|device)|signed in|security (alert|notice|code)|password (reset|changed|change)|"
-                      r"reset your password|verification code|verify (it's|its) you|suspicious (activity|sign-?in|login)|"
-                      r"unusual (activity|sign-?in)|2fa|two-factor|one-time (code|passcode))\b", re.I)
+SECURITY = re.compile(
+    r"\b(new (login|log-in|sign-?in|device)|signed in|security (alert|notice|code)|password (reset|changed|change)|"
+    r"reset your password|verification code|verify (it's|its) you|suspicious (activity|sign-?in|login)|"
+    r"unusual (activity|sign-?in)|2fa|two-factor|one-time (code|passcode))\b",
+    re.I,
+)
 URGENT = re.compile(r"\b(urgent|asap|important|emergency|right away|time.sensitive|need (you|your|to talk))\b", re.I)
 PERSONAL = re.compile(r"@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|aol|proton(mail)?)\.", re.I)
-ROBOT_NAME = re.compile(r"\b(newsletter|digest|breaking news|daily|weekly|team|support|noreply|no-reply|notifications?|alerts?)\b", re.I)
+ROBOT_NAME = re.compile(
+    r"\b(newsletter|digest|breaking news|daily|weekly|team|support|noreply|no-reply|notifications?|alerts?)\b", re.I
+)
 
 
 def load_rules() -> dict:
@@ -71,8 +78,13 @@ def rule_check(h: dict, labels, rules) -> str | None:
         return None
     tab = next((l for l in labels if l in BULK_LABELS), None)
     if tab:
-        return {"CATEGORY_PROMOTIONS": "promotion", "CATEGORY_SOCIAL": "social", "CATEGORY_UPDATES": "automated update",
-                "CATEGORY_FORUMS": "mailing list", "SPAM": "spam"}[tab]
+        return {
+            "CATEGORY_PROMOTIONS": "promotion",
+            "CATEGORY_SOCIAL": "social",
+            "CATEGORY_UPDATES": "automated update",
+            "CATEGORY_FORUMS": "mailing list",
+            "SPAM": "spam",
+        }[tab]
     if h.get("List-Unsubscribe") or h.get("List-Id"):
         return "newsletter / mailing list"
     if (h.get("Precedence") or "").lower() in ("bulk", "list", "junk"):
@@ -146,11 +158,14 @@ def judge(msgs, cfg, llm_fn=None) -> dict:
     seen = _seen()
     todo = [m for m in msgs if m["id"] not in seen]
     if todo:
-        body = "\n\n".join(f"id: {m['id']}\nfrom: {m['from']} <{m['from_email']}>\nsubject: {m['title']}\ntext: {m['snippet']}"
-                           for m in todo)
+        body = "\n\n".join(
+            f"id: {m['id']}\nfrom: {m['from']} <{m['from_email']}>\nsubject: {m['title']}\ntext: {m['snippet']}"
+            for m in todo
+        )
         verdicts = {}
         try:
             from .llm import json_list
+
             raw = (llm_fn or _ask)(PROMPT.format(emails=body), cfg)
             for v in json_list(raw):
                 if isinstance(v, dict) and v.get("id") in {m["id"] for m in todo}:
@@ -161,9 +176,12 @@ def judge(msgs, cfg, llm_fn=None) -> dict:
         for m in todo:
             v = verdicts.get(m["id"])
             # model unavailable/unsure: a real person wrote it, so show it rather than lose it
-            seen[m["id"]] = {"relevant": bool(v.get("relevant", True)) if v else True,
-                             "why": str(v.get("why", ""))[:80] if v else "",
-                             "summary": str(v.get("summary", ""))[:200] if v else "", "at": now}
+            seen[m["id"]] = {
+                "relevant": bool(v.get("relevant", True)) if v else True,
+                "why": str(v.get("why", ""))[:80] if v else "",
+                "summary": str(v.get("summary", ""))[:200] if v else "",
+                "at": now,
+            }
         SEEN.write_text(json.dumps(seen, indent=1), encoding="utf-8")
     return {m["id"]: seen[m["id"]] for m in msgs}
 
@@ -171,4 +189,5 @@ def judge(msgs, cfg, llm_fn=None) -> dict:
 def _ask(prompt, cfg):
     """Your local model (see llm/jobs.py). If it's off, judge() keeps every email rather than guessing."""
     from . import llm
+
     return llm.small(prompt, cfg, system="Return only a valid JSON list.")[0]

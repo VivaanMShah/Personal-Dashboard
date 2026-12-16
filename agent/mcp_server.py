@@ -14,9 +14,9 @@ import os
 import re
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Callable
 
 PROTOCOL = "2025-06-18"
 ADMIN_ONLY = {"propose_dashboard_change"}
@@ -126,13 +126,17 @@ def get_email(args):
             continue
         about = m.get("summary") or m.get("snippet") or ""
         unread = "UNREAD " if m.get("unread", True) else ""
-        lines.append(f"- {unread}{m.get('from')}: {m.get('title')} ({m.get('date')})" + (f" — {about}" if about else ""))
+        lines.append(
+            f"- {unread}{m.get('from')}: {m.get('title')} ({m.get('date')})" + (f" — {about}" if about else "")
+        )
     return "\n".join(lines[:20]) or "no matching email"
 
 
 @tool("get_calendar", "Upcoming Google Calendar events.")
 def get_calendar(args):
-    return "\n".join(f"- {e.get('title')} at {e.get('due')}" for e in _snap().get("calendar", [])) or "nothing scheduled"
+    return (
+        "\n".join(f"- {e.get('title')} at {e.get('due')}" for e in _snap().get("calendar", [])) or "nothing scheduled"
+    )
 
 
 @tool("get_portfolio", "Vivaan's Robinhood holdings (shares, average cost, cash) with today's prices where known.")
@@ -184,22 +188,38 @@ def _documents(snap):
             out.append({"kind": kind, "title": str(title or "")[:200], "text": str(text or "")[:800]})
 
     for t in snap.get("tasks", []):
-        add("task", t.get("title"), f"due {t.get('due') or 'no date'} · {t.get('course') or ''} · from {t.get('source')}")
+        add(
+            "task",
+            t.get("title"),
+            f"due {t.get('due') or 'no date'} · {t.get('course') or ''} · from {t.get('source')}",
+        )
     for e in snap.get("calendar", []):
         add("calendar", e.get("title"), f"at {e.get('due')}")
     for m in snap.get("email", []):
-        add("email", f"{m.get('from')}: {m.get('title')}", f"{m.get('date')} · {m.get('summary') or m.get('snippet') or ''}")
+        add(
+            "email",
+            f"{m.get('from')}: {m.get('title')}",
+            f"{m.get('date')} · {m.get('summary') or m.get('snippet') or ''}",
+        )
     for key in ("news_market", "news_world"):
         for n in snap.get(key, []):
             add("news", n.get("title"), f"{n.get('source')} · {n.get('published')} · {n.get('summary') or ''}")
     for q in snap.get("market", []) + snap.get("watchlist", []):
-        add("quote", f"{q.get('symbol')} {q.get('name') or ''}", f"price {q.get('price')} · {q.get('change_pct', 0):+.2f}% today · as of {q.get('asof')}")
+        add(
+            "quote",
+            f"{q.get('symbol')} {q.get('name') or ''}",
+            f"price {q.get('price')} · {q.get('change_pct', 0):+.2f}% today · as of {q.get('asof')}",
+        )
     brief = snap.get("brief") or {}
     for para in re.split(r"\n\s*\n", brief.get("text") or ""):
         add("brief", f"brief ({brief.get('at')})", para)
     h = load("holdings.json") or {}
     for p in h.get("positions", []):
-        add("holding", p.get("symbol"), f"{p.get('shares')} shares, avg cost {p.get('avg_cost')} · synced {h.get('synced_at')}")
+        add(
+            "holding",
+            p.get("symbol"),
+            f"{p.get('shares')} shares, avg cost {p.get('avg_cost')} · synced {h.get('synced_at')}",
+        )
     for lst in (load("market_lists.json") or {}).get("lists", []):
         add("market list", lst.get("name"), ", ".join(lst.get("symbols", [])))
     ideas = load("suggestions.json") or {}
@@ -238,7 +258,9 @@ def search(query, snap, k=8, kinds=None):
     "watchlists) and return the best matches. Use it for any question about his own stuff.",
     {
         "query": arg("what to look for, in plain words"),
-        "kind": arg("optional: task, calendar, email, news, quote, brief, holding, idea, alert, market list", optional=True),
+        "kind": arg(
+            "optional: task, calendar, email, news, quote, brief, holding, idea, alert, market list", optional=True
+        ),
     },
 )
 def search_dashboard(args):
@@ -262,9 +284,12 @@ def search_history(args):
 
     kinds = [args["kind"]] if args.get("kind") else None
     rows = history.search(args["query"], kinds, 15) or history.search(args["query"], kinds, 15, any_word=True)
-    return "\n".join(
-        f"- [{r['kind']} {r['ts'][:10]}] {r['title']}" + (f" — {r['snip']}" if r.get("snip") else "") for r in rows
-    ) or "nothing in history matches"
+    return (
+        "\n".join(
+            f"- [{r['kind']} {r['ts'][:10]}] {r['title']}" + (f" — {r['snip']}" if r.get("snip") else "") for r in rows
+        )
+        or "nothing in history matches"
+    )
 
 
 @tool(
@@ -275,10 +300,13 @@ def search_history(args):
 def get_decisions(args):
     from . import decisions
 
-    return "\n".join(
-        f"- {d['title']}: {d['why'][:200]} (options: {', '.join(o['label'] for o in d['options'])})"
-        for d in decisions.all_decisions("open", 20)
-    ) or "inbox empty"
+    return (
+        "\n".join(
+            f"- {d['title']}: {d['why'][:200]} (options: {', '.join(o['label'] for o in d['options'])})"
+            for d in decisions.all_decisions("open", 20)
+        )
+        or "inbox empty"
+    )
 
 
 @tool(
@@ -360,9 +388,13 @@ def add_reminder(args):
 def list_alerts(args):
     from . import alerts
 
-    return "\n".join(
-        f"#{a['id']} {alerts.describe(a)}" + (f" (fired {a['fired']})" if a.get("fired") else "") for a in alerts.all_alerts()
-    ) or "none set"
+    return (
+        "\n".join(
+            f"#{a['id']} {alerts.describe(a)}" + (f" (fired {a['fired']})" if a.get("fired") else "")
+            for a in alerts.all_alerts()
+        )
+        or "none set"
+    )
 
 
 @tool("delete_alert", "Delete one of Vivaan's alerts or reminders by id.", {"id": arg("alert id", type_="integer")})
@@ -446,10 +478,15 @@ def discover_stocks(args):
 def get_events(args):
     from .invest import market
 
-    return "\n".join(
-        f"- {e['date']}: {e['title']}" + (" (he holds it)" if e.get("held") else "") + (f" · {e['detail']}" if e.get("detail") else "")
-        for e in market.upcoming(int(args.get("days") or 30))
-    ) or "nothing in that window"
+    return (
+        "\n".join(
+            f"- {e['date']}: {e['title']}"
+            + (" (he holds it)" if e.get("held") else "")
+            + (f" · {e['detail']}" if e.get("detail") else "")
+            for e in market.upcoming(int(args.get("days") or 30))
+        )
+        or "nothing in that window"
+    )
 
 
 @tool(
@@ -468,7 +505,10 @@ def get_filings(args):
     )
 
 
-@tool("get_screens", "Today's unusual moves in Vivaan's holdings and watchlist: volume spikes, 52-week highs/lows, gaps, RSI extremes.")
+@tool(
+    "get_screens",
+    "Today's unusual moves in Vivaan's holdings and watchlist: volume spikes, 52-week highs/lows, gaps, RSI extremes.",
+)
 def get_screens(args):
     from .invest import market
 
@@ -503,9 +543,12 @@ def get_stock_news(args):
     rows = [i for i in breaking.get()["items"] if i.get("tickers")]
     if args.get("symbol"):
         rows = [i for i in rows if str(args["symbol"]).upper() in i["tickers"]]
-    return "\n".join(
-        f"- [{', '.join(i['tickers'])}] {i['title']} ({i.get('found')}) — {i.get('why') or ''}" for i in rows[:20]
-    ) or "no recent stories about his stocks"
+    return (
+        "\n".join(
+            f"- [{', '.join(i['tickers'])}] {i['title']} ({i.get('found')}) — {i.get('why') or ''}" for i in rows[:20]
+        )
+        or "no recent stories about his stocks"
+    )
 
 
 @tool(
@@ -567,7 +610,11 @@ def handle(msg, tools):
     elif method == "tools/call":
         t = tools.get(params.get("name"))
         if not t:
-            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {params.get('name')}"}}
+            return {
+                "jsonrpc": "2.0",
+                "id": mid,
+                "error": {"code": -32602, "message": f"unknown tool {params.get('name')}"},
+            }
         try:
             text, failed = str(t.fn(params.get("arguments") or {})), False
         except Exception as e:

@@ -1,4 +1,5 @@
 """Ideas: local model first, Claude as fallback, and cleaning of what small models return."""
+
 import json
 import sys
 from pathlib import Path
@@ -10,13 +11,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent import assistant  # noqa: E402
 from agent.llm import _ThinkSplitter  # noqa: E402
 
-GOOD = json.dumps([
-    {"title": "Start HW 22", "text": "Homework #22 is due Fri 3 PM.", "kind": "next",
-     "action": {"type": "add_task", "title": "Start HW 22", "due": "2026-12-03T18:00", "priority": 1}},
-    {"title": "Weird", "text": "Bad action gets dropped.", "kind": "bogus", "action": {"type": "delete_everything"}},
-    {"text": "No title is fine", "action": {"type": "add_task", "title": "X", "due": "tomorrow"}},
-    {"title": "empty"},
-])
+GOOD = json.dumps(
+    [
+        {
+            "title": "Start HW 22",
+            "text": "Homework #22 is due Fri 3 PM.",
+            "kind": "next",
+            "action": {"type": "add_task", "title": "Start HW 22", "due": "2026-12-03T18:00", "priority": 1},
+        },
+        {
+            "title": "Weird",
+            "text": "Bad action gets dropped.",
+            "kind": "bogus",
+            "action": {"type": "delete_everything"},
+        },
+        {"text": "No title is fine", "action": {"type": "add_task", "title": "X", "due": "tomorrow"}},
+        {"title": "empty"},
+    ]
+)
 
 
 class FakeLocal:
@@ -43,8 +55,8 @@ def test_local_first_and_cleaned(monkeypatch):
     items = out["items"]
     assert len(items) == 3
     assert items[0]["action"]["type"] == "add_task" and items[0]["kind"] == "next"
-    assert items[1]["action"] is None and items[1]["kind"] == "next"   # unknown kind/action cleaned
-    assert items[2]["action"]["due"] is None                           # "tomorrow" isn't a date
+    assert items[1]["action"] is None and items[1]["kind"] == "next"  # unknown kind/action cleaned
+    assert items[2]["action"]["due"] is None  # "tomorrow" isn't a date
 
 
 def test_falls_back_to_claude_when_no_model(monkeypatch):

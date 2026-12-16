@@ -1,4 +1,5 @@
 """Assignment types, "mark as submitted", and news summaries."""
+
 import sys
 from pathlib import Path
 
@@ -6,16 +7,29 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agent import tasks  # noqa: E402
-from agent import sources  # noqa: E402
+from agent import (
+    sources,  # noqa: E402
+    tasks,  # noqa: E402
+)
 from agent.sources import kind_of  # noqa: E402
 
 
-@pytest.mark.parametrize("title,kind", [
-    ("SDP 4", "project"), ("Project #10", "project"), ("POST LAB 11", "lab"), ("Homework #22", "homework"),
-    ("Midterm 2", "exam"), ("Final Exam", "exam"), ("Quiz 7", "quiz"), ("Reading ch 4", "reading"),
-    ("Assignment: Revisit Plan", "homework"), ("Collaborate", "assignment"), ("Labor economics essay", "assignment"),
-])
+@pytest.mark.parametrize(
+    "title,kind",
+    [
+        ("SDP 4", "project"),
+        ("Project #10", "project"),
+        ("POST LAB 11", "lab"),
+        ("Homework #22", "homework"),
+        ("Midterm 2", "exam"),
+        ("Final Exam", "exam"),
+        ("Quiz 7", "quiz"),
+        ("Reading ch 4", "reading"),
+        ("Assignment: Revisit Plan", "homework"),
+        ("Collaborate", "assignment"),
+        ("Labor economics essay", "assignment"),
+    ],
+)
 def test_kind_from_title(title, kind):
     assert kind_of(title) == kind
 

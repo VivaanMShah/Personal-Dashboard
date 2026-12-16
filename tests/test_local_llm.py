@@ -8,7 +8,9 @@ from agent import llm
 def fake_server(owned_by="llamacpp", models=("qwen-q4_0.gguf",)):
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
-            body = json.dumps({"object": "list", "data": [{"id": m, "object": "model", "owned_by": owned_by} for m in models]}).encode()
+            body = json.dumps(
+                {"object": "list", "data": [{"id": m, "object": "model", "owned_by": owned_by} for m in models]}
+            ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -40,7 +42,8 @@ def test_autodetect_needs_llamacpp_signature(monkeypatch):
         f = llm.find({"llamacpp": {"autodetect": True}, "strata": {}}, fresh=True)
         assert f["url"].endswith(str(good.server_port))  # other OpenAI-style servers on a port aren't mistaken for it
     finally:
-        srv.shutdown(); good.shutdown()
+        srv.shutdown()
+        good.shutdown()
 
 
 def test_basalt_only_config_never_scans(monkeypatch):
@@ -62,6 +65,8 @@ def test_falls_back_to_strata_then_none(monkeypatch):
         st.shutdown()
     empty = fake_server(models=())
     try:
-        assert llm.find({"llamacpp": {}, "strata": {"url": f"http://127.0.0.1:{empty.server_port}"}}, fresh=True) is None
+        assert (
+            llm.find({"llamacpp": {}, "strata": {"url": f"http://127.0.0.1:{empty.server_port}"}}, fresh=True) is None
+        )
     finally:
         empty.shutdown()

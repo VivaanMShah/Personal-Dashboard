@@ -11,14 +11,15 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urlparse
-from .hermes import acp
-from . import llm
 from typing import Literal
+from urllib.parse import urlparse
+
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
-from .config import load
 
+from . import llm
+from .config import load
+from .hermes import acp
 
 # ---- Turn the agent on and off: the local model (Basalt) and the Hermes bots (the gateway behind Discord).
 WHAT = ("model", "bot", "all")
@@ -44,9 +45,16 @@ def bot_status() -> dict:
 
 def status(cfg) -> dict:
     m = llm.status(cfg)
-    return {"model": {"state": {"ready": "on", "loading": "starting", "crashed": "crashed"}.get(m["state"], "off"),
-                      "name": m["model"], "percent": m["percent"], "can_start": m["can_start"], "log": m["log"]},
-            "bot": bot_status()}
+    return {
+        "model": {
+            "state": {"ready": "on", "loading": "starting", "crashed": "crashed"}.get(m["state"], "off"),
+            "name": m["model"],
+            "percent": m["percent"],
+            "can_start": m["can_start"],
+            "log": m["log"],
+        },
+        "bot": bot_status(),
+    }
 
 
 def _stop_model(cfg):
@@ -57,14 +65,23 @@ def _stop_model(cfg):
     u = urlparse(cfg.get("basalt", {}).get("url") or "")
     if u.hostname not in ("127.0.0.1", "localhost") or not u.port:
         raise RuntimeError("The model isn't running on this PC, so it can't be stopped from here")
-    ps = (f"$c = Get-NetTCPConnection -LocalPort {u.port} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1;"
-          "if ($c) { $p = Get-CimInstance Win32_Process -Filter \"ProcessId=$($c.OwningProcess)\";"
-          "if ($p.CommandLine -match 'basalt') { $p.ProcessId } }")
-    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True,
-                         timeout=30, creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+    ps = (
+        f"$c = Get-NetTCPConnection -LocalPort {u.port} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1;"
+        'if ($c) { $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)";'
+        "if ($p.CommandLine -match 'basalt') { $p.ProcessId } }"
+    )
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    ).stdout.strip()
     if not out.isdigit():
         raise RuntimeError("Something is using the model's port, but it isn't Basalt. Left it alone.")
-    subprocess.run(["taskkill", "/PID", out, "/T", "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    subprocess.run(
+        ["taskkill", "/PID", out, "/T", "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW
+    )
     llm._cache["at"] = 0
 
 

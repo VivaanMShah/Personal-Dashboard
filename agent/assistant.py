@@ -10,15 +10,13 @@ Allowed actions (only these run; everything touches your own task list, nothing 
 import json
 import re
 from datetime import datetime
-from . import brief, tasks
-from .config import DATA
-from . import llm
-from .llm import json_list
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from . import refresh
-from .config import load
 
+from . import brief, llm, refresh, tasks
+from .config import DATA, load
+from .llm import json_list
 
 # ---- Today's ask box and the Ideas card: the model answers or suggests, and the server carries out the safe actions.
 SUGGEST_FILE = DATA / "suggestions.json"
@@ -31,9 +29,11 @@ To act, end your reply with a line `ACTIONS:` followed by a JSON list on one lin
 {"type":"reschedule","id":N,"due":"YYYY-MM-DDTHH:MM"}
 Only act when he asks you to do something (add, plan, break down, move, finish). For plain questions, no ACTIONS line."""
 
-ASK_SYSTEM = ("You are Vivaan's personal assistant living in his dashboard. You see his tasks, deadlines, calendar, "
-              "email, markets and news. Be short, warm and direct. Plain text, no markdown headers. "
-              "Put a date on any market or news info.\n\n" + RULES)
+ASK_SYSTEM = (
+    "You are Vivaan's personal assistant living in his dashboard. You see his tasks, deadlines, calendar, "
+    "email, markets and news. Be short, warm and direct. Plain text, no markdown headers. "
+    "Put a date on any market or news info.\n\n" + RULES
+)
 
 SUGGEST_PROMPT = """It is {now}. Look at Vivaan's dashboard and give 3 to 5 ideas that would help him right now:
 what to do next, things about to slip, work worth splitting up, a smarter order for the week, or a habit to improve.
@@ -61,7 +61,7 @@ def _parse(text):
         acts = json.loads(m.group(1))
     except json.JSONDecodeError:
         acts = []
-    return text[:m.start()].strip(), [a for a in acts if isinstance(a, dict)]
+    return text[: m.start()].strip(), [a for a in acts if isinstance(a, dict)]
 
 
 def add_task(title, due=None, priority=2):
@@ -71,8 +71,10 @@ def add_task(title, due=None, priority=2):
     n = cfg.get("notion", {})
     if n.get("token") and n.get("database_id"):
         from . import sources
+
         sources.create(cfg, title, due, "High" if priority == 1 else None)
         import threading
+
         threading.Thread(target=refresh.refresh_tasks, daemon=True).start()  # shows up on the page in ~2s
         return "notion"
     tasks.add_task(title, due, priority)
@@ -84,8 +86,11 @@ def apply(action):
     t = action.get("type")
     if t == "add_task" and str(action.get("title", "")).strip():
         where = add_task(action["title"], action.get("due"), action.get("priority", 2))
-        return (f"Added “{action['title']}”" + (" to Notion" if where == "notion" else "")
-                + (f" (due {action['due'].replace('T', ' ')})" if action.get("due") else ""))
+        return (
+            f"Added “{action['title']}”"
+            + (" to Notion" if where == "notion" else "")
+            + (f" (due {action['due'].replace('T', ' ')})" if action.get("due") else "")
+        )
     if t == "complete_task" and action.get("id"):
         tasks.set_done(int(action["id"]))
         return f"Completed task #{action['id']}"
@@ -98,8 +103,9 @@ def apply(action):
 def ask(question, snap, history, cfg):
     now = datetime.now().strftime("%a %b %d %Y, %I:%M %p")
     past = "\n".join(f"{m['role']}: {m['content']}" for m in history[-6:])
-    prompt = (f"It is {now}.\n\nDASHBOARD DATA:\n{brief.digest(snap)}\n\n"
-              f"CONVERSATION SO FAR:\n{past}\n\nuser: {question}")
+    prompt = (
+        f"It is {now}.\n\nDASHBOARD DATA:\n{brief.digest(snap)}\n\nCONVERSATION SO FAR:\n{past}\n\nuser: {question}"
+    )
     reply, actions = _parse(llm.small(prompt, cfg, system=ASK_SYSTEM)[0])
     done = []
     for a in actions:
@@ -119,7 +125,12 @@ def _valid_action(a):
         due = a.get("due")
         if due and not re.match(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?", str(due)):
             due = None
-        return {"type": "add_task", "title": str(a["title"]).strip()[:120], "due": due, "priority": 1 if a.get("priority") == 1 else 2}
+        return {
+            "type": "add_task",
+            "title": str(a["title"]).strip()[:120],
+            "due": due,
+            "priority": 1 if a.get("priority") == 1 else 2,
+        }
     if t in ("complete_task", "reschedule") and str(a.get("id", "")).isdigit():
         if t == "reschedule" and not a.get("due"):
             return None
@@ -134,8 +145,14 @@ def _clean(items):
             continue
         action = _valid_action(i.get("action"))
         kind = i.get("kind") if i.get("kind") in KINDS else ("plan" if action else "next")
-        out.append({"title": str(i.get("title") or "").strip()[:60], "text": str(i["text"]).strip(),
-                    "kind": kind, "action": action})
+        out.append(
+            {
+                "title": str(i.get("title") or "").strip()[:60],
+                "text": str(i["text"]).strip(),
+                "kind": kind,
+                "action": action,
+            }
+        )
     return out[:5]
 
 
@@ -163,16 +180,21 @@ def suggestions(snap, cfg, force=False, engine=None):
             return cached
     except Exception:
         cached = None
-    prompt = SUGGEST_PROMPT.format(now=datetime.now().strftime("%a %b %d %Y, %I:%M %p"),
-                                   rules=RULES, digest=brief.digest(snap))
+    prompt = SUGGEST_PROMPT.format(
+        now=datetime.now().strftime("%a %b %d %Y, %I:%M %p"), rules=RULES, digest=brief.digest(snap)
+    )
     items, source, note = [], None, ""
     if engine != "claude":
         got = _local(cfg)
         if got:
             client, info = got
             try:
-                msg = client.complete([{"role": "system", "content": "Return only a valid JSON list. No prose, no markdown."},
-                                    {"role": "user", "content": prompt}])
+                msg = client.complete(
+                    [
+                        {"role": "system", "content": "Return only a valid JSON list. No prose, no markdown."},
+                        {"role": "user", "content": prompt},
+                    ]
+                )
                 items = _clean(json_list(msg.get("content")))
                 source = {"engine": "local", "model": info["label"], "secs": client.last_stats.get("secs")}
             except Exception as e:

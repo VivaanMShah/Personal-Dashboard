@@ -1,13 +1,13 @@
-"""Journal (/api/journal), self-edit proposals (/api/selfedit, /preview/<id>/) and focus sessions (/api/focus).
-"""
+"""Journal (/api/journal), self-edit proposals (/api/selfedit, /preview/<id>/) and focus sessions (/api/focus)."""
 
 import mimetypes
 from datetime import datetime, timedelta
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel
-from . import history, journal, selfedit
 
+from . import history, journal, selfedit
 
 router = APIRouter()
 
@@ -110,8 +110,14 @@ def focus_log(f: FocusIn):
     if not 0 < f.minutes <= 600:
         raise HTTPException(400, "minutes out of range")
     start = f.started or (datetime.now() - timedelta(minutes=f.minutes)).isoformat(timespec="seconds")
-    history.add("focus", start, f.title[:200] or "Focus", f"{round(f.minutes)} min{'' if f.done else ' (stopped early)'}", ts=start,
-                meta={"minutes": round(f.minutes, 1), "done": f.done})
+    history.add(
+        "focus",
+        start,
+        f.title[:200] or "Focus",
+        f"{round(f.minutes)} min{'' if f.done else ' (stopped early)'}",
+        ts=start,
+        meta={"minutes": round(f.minutes, 1), "done": f.done},
+    )
     return {"ok": True, **focus_today()}
 
 
@@ -124,6 +130,7 @@ class FocusStart(BaseModel):
 @router.post("/api/focus/start")
 def focus_start(f: FocusStart):
     from . import focus
+
     try:
         return {"state": focus.start(f.title, f.minutes, f.opts), **focus_today()}
     except ValueError as x:
@@ -133,6 +140,7 @@ def focus_start(f: FocusStart):
 @router.post("/api/focus/stop")
 def focus_stop(completed: bool = True):
     from . import focus
+
     s = focus.stop(completed=completed)
     return {"stopped": s, **focus_today()}
 
@@ -146,14 +154,22 @@ def focus_today():
     mins = lambda rs: round(sum((r.get("meta") or {}).get("minutes", 0) for r in rs))
     from . import focus
     from .config import load
-    return {"today": rows, "today_min": mins(rows), "week_min": mins(week), "sessions_today": len(rows), "state": focus.state(),
-            "close_apps": load().get("focus", {}).get("close_apps") or []}
+
+    return {
+        "today": rows,
+        "today_min": mins(rows),
+        "week_min": mins(week),
+        "sessions_today": len(rows),
+        "state": focus.state(),
+        "close_apps": load().get("focus", {}).get("close_apps") or [],
+    }
 
 
 # ---------------- options thesis + signal lab ----------------
 @router.get("/api/options/expiries")
 def option_expiries(symbol: str):
     from .invest import signals
+
     try:
         return {"symbol": symbol.upper(), "expiries": signals.expiries(symbol.upper())}
     except Exception as x:
@@ -163,6 +179,7 @@ def option_expiries(symbol: str):
 @router.get("/api/options/thesis")
 def option_thesis(symbol: str, target: float, by: str = ""):
     from .invest import signals
+
     try:
         return signals.thesis(symbol, target, by or None)
     except Exception as x:
@@ -180,14 +197,20 @@ class RuleIn(BaseModel):
 @router.get("/api/signals")
 def signals_list():
     from .invest import signals
+
     rs = signals.rules()
-    return {"rules": [{**r, "live_stats": signals.live_stats(r), "fired": r.get("fired", [])[-20:]} for r in rs],
-            "indicators": list(signals.INDICATORS), "ops": list(signals.OPS), "default_symbols": signals.default_symbols()}
+    return {
+        "rules": [{**r, "live_stats": signals.live_stats(r), "fired": r.get("fired", [])[-20:]} for r in rs],
+        "indicators": list(signals.INDICATORS),
+        "ops": list(signals.OPS),
+        "default_symbols": signals.default_symbols(),
+    }
 
 
 @router.post("/api/signals/backtest")
 def signals_backtest(r: RuleIn):
     from .invest import signals
+
     try:
         return signals.backtest(r.model_dump())
     except ValueError as x:
@@ -197,6 +220,7 @@ def signals_backtest(r: RuleIn):
 @router.post("/api/signals")
 def signals_save(r: RuleIn):
     from .invest import signals
+
     try:
         bt = signals.backtest(r.model_dump())
         return signals.save(r.model_dump(), bt)
@@ -207,6 +231,7 @@ def signals_save(r: RuleIn):
 @router.delete("/api/signals/{name}")
 def signals_delete(name: str):
     from .invest import signals
+
     return {"ok": signals.delete(name)}
 
 
@@ -214,6 +239,7 @@ def signals_delete(name: str):
 @router.get("/api/research/context")
 def research_context(q: str):
     from . import research
+
     if not q.strip():
         raise HTTPException(400, "type a ticker or a topic")
     return research.context(q)
@@ -227,6 +253,7 @@ class BriefIn(BaseModel):
 def research_brief(b: BriefIn):
     """The local model writes a short note from the gathered context, streamed as SSE: {type: text|done|error, data}."""
     from fastapi.responses import StreamingResponse
+
     from . import research
 
     def gen():
@@ -235,4 +262,6 @@ def research_brief(b: BriefIn):
         for kind, data in research.stream_brief(ctx):
             yield research.sse(kind, data)
 
-    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )

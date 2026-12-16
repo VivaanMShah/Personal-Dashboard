@@ -1,5 +1,6 @@
 """Autopilot: event sensing (once each, no flood on first run), deadline effort math, headline matching, the playbook,
 action validation/caps/undo, suggest mode, presence and the model's JSON."""
+
 from datetime import datetime, timedelta
 
 import pytest
@@ -8,9 +9,12 @@ import pytest
 @pytest.fixture
 def ap(tmp_path, monkeypatch):
     from agent import autopilot
+
     monkeypatch.setattr(autopilot, "FILE", tmp_path / "ap.json")
     monkeypatch.setattr(autopilot, "_vol", lambda s, st: 2.0)
-    monkeypatch.setattr(autopilot, "_names", lambda syms, st: {"RKLB": "Rocket Lab Corporation", "INTR": "Inter & Co. Inc."})
+    monkeypatch.setattr(
+        autopilot, "_names", lambda syms, st: {"RKLB": "Rocket Lab Corporation", "INTR": "Inter & Co. Inc."}
+    )
     monkeypatch.setattr(autopilot, "_market_open", lambda now=None: False)
     monkeypatch.setattr(autopilot, "_world", lambda *a: [])
     return autopilot
@@ -52,16 +56,26 @@ def test_sense_once_and_no_flood_on_boot(ap, monkeypatch):
 
 
 def test_email_robots_skipped(ap):
-    st = ap.load_state(); st["booted"] = True
-    mails = [{"id": "1", "from": "Prof Lee", "from_email": "lee@uni.edu", "title": "Can you confirm the lab time?", "unread": True},
-             {"id": "2", "from": "Shop", "from_email": "deals@shop.com", "title": "JUST LANDED: new items", "unread": True},
-             {"id": "3", "from": "Chess", "from_email": "noreply@chess.com", "title": "new login", "unread": True}]
+    st = ap.load_state()
+    st["booted"] = True
+    mails = [
+        {
+            "id": "1",
+            "from": "Prof Lee",
+            "from_email": "lee@uni.edu",
+            "title": "Can you confirm the lab time?",
+            "unread": True,
+        },
+        {"id": "2", "from": "Shop", "from_email": "deals@shop.com", "title": "JUST LANDED: new items", "unread": True},
+        {"id": "3", "from": "Chess", "from_email": "noreply@chess.com", "title": "new login", "unread": True},
+    ]
     ev = ap.sense(snap(email=mails), NOW, st, {})
     assert [e["email_id"] for e in ev] == ["1"]
 
 
 def test_unusual_move_vs_own_volatility(ap):
-    st = ap.load_state(); st["booted"] = True
+    st = ap.load_state()
+    st["booted"] = True
     held = {"RKLB": {"symbol": "RKLB", "day_pct": -6.5}}
     ev = ap.sense(snap(watchlist=[{"symbol": "MSFT", "change_pct": 1.5}]), NOW, st, held)
     assert len(ev) == 1 and ev[0]["symbol"] == "RKLB" and ev[0]["z"] == 3.2 and ev[0]["held"]
@@ -71,8 +85,10 @@ def test_playbook_deadline_and_move(ap, monkeypatch):
     monkeypatch.setattr(ap, "_held", lambda: {"RKLB": {}})
     st = ap.load_state()
     t = {"source": "carmen", "title": "EWA 11", "due": "2026-12-08T15:00", "url": "https://x"}
-    evs = [ap._ev("deadline", "crunch|k|3", "EWA 11 due in 3h", "~2.5h", 0.9, task=t, stage=3, hours_left=3, effort=2.5),
-           ap._ev("move", "move|RKLB|d|3|dn", "RKLB -6.5%", "", 0.95, symbol="RKLB", z=3.2, held=True, change=-6.5)]
+    evs = [
+        ap._ev("deadline", "crunch|k|3", "EWA 11 due in 3h", "~2.5h", 0.9, task=t, stage=3, hours_left=3, effort=2.5),
+        ap._ev("move", "move|RKLB|d|3|dn", "RKLB -6.5%", "", 0.95, symbol="RKLB", z=3.2, held=True, change=-6.5),
+    ]
     types = [a["type"] for a in ap.playbook(evs, snap(), st)]
     assert types.count("notify") == 2 and "idea" in types and "research" in types and types[-1] == "arrange"
 
@@ -89,12 +105,16 @@ def test_valid_rejects_unknown_targets(ap):
 
 def test_act_caps_undo_and_suggest(ap, monkeypatch):
     from agent import tasks
+
     added, deleted = [], []
     monkeypatch.setattr(tasks, "add_task", lambda *a: added.append(a) or 41)
     monkeypatch.setattr(tasks, "delete_task", lambda i: deleted.append(i))
     st = ap.load_state()
     e = ap.act({"type": "add_task", "title": "Start EWA 11", "due": None, "priority": 1, "ref": "r1"}, st, snap(), {})
-    assert e["undo"] == {"task_id": 41} and ap.act({"type": "add_task", "title": "again", "ref": "r1"}, st, snap(), {}) is None  # same ref
+    assert (
+        e["undo"] == {"task_id": 41}
+        and ap.act({"type": "add_task", "title": "again", "ref": "r1"}, st, snap(), {}) is None
+    )  # same ref
     ap.save_state(st)
     assert ap.resolve(e["id"], "undo")["status"] == "undone" and deleted == [41]
     st = ap.load_state()
@@ -114,24 +134,42 @@ def test_presence_back_after_away(ap):
 
 def test_should_think_and_parse(ap):
     small = [{"salience": 0.3, "kind": "email"}]
-    assert not ap.should_think(small) and ap.should_think(small * 4) and ap.should_think([{"salience": 0.9, "kind": "move"}])
-    assert ap.parse_actions('Sure!\n{"actions":[{"type":"insight","title":"x"}]}') == [{"type": "insight", "title": "x"}]
+    assert (
+        not ap.should_think(small)
+        and ap.should_think(small * 4)
+        and ap.should_think([{"salience": 0.9, "kind": "move"}])
+    )
+    assert ap.parse_actions('Sure!\n{"actions":[{"type":"insight","title":"x"}]}') == [
+        {"type": "insight", "title": "x"}
+    ]
     assert ap.parse_actions("nonsense") == []
 
 
 def test_owns_needs_config(ap):
     assert not ap.owns({}) and ap.owns({"autopilot": {"enabled": True}})
     from agent import alerts
+
     cfg = {"alerts": {"due_reminders": [24, 3]}, "autopilot": {"enabled": True}}
     assert alerts.stages_for({}, cfg) == [3.0] and alerts.due_routines(cfg, NOW, {"ran": {}}) == []
 
 
 def test_discover_scores_market_wide_and_marks_yours():
     from agent.invest import market
-    q = lambda s, cap=5e10, price=50, **k: {"symbol": s, "shortName": s, "quoteType": "EQUITY", "marketCap": cap, "regularMarketPrice": price,
-                                            "regularMarketChangePercent": 1.0, **k}
-    screens = {"undervalued_growth_stocks": [q("AAA", forwardPE=9, averageAnalystRating="1.5 - Buy"), q("TINY", cap=1e8)],
-               "growth_technology_stocks": [q("AAA"), q("NVDA")], "most_actives": [q("BBB"), q("PENNY", price=2), q("SPYX", quoteType="ETF")]}
+
+    q = lambda s, cap=5e10, price=50, **k: {
+        "symbol": s,
+        "shortName": s,
+        "quoteType": "EQUITY",
+        "marketCap": cap,
+        "regularMarketPrice": price,
+        "regularMarketChangePercent": 1.0,
+        **k,
+    }
+    screens = {
+        "undervalued_growth_stocks": [q("AAA", forwardPE=9, averageAnalystRating="1.5 - Buy"), q("TINY", cap=1e8)],
+        "growth_technology_stocks": [q("AAA"), q("NVDA")],
+        "most_actives": [q("BBB"), q("PENNY", price=2), q("SPYX", quoteType="ETF")],
+    }
     rows = market.candidates(10, pull=lambda n: screens.get(n, []), mine={"NVDA"})
     syms = [r["symbol"] for r in rows]
     assert syms[0] == "AAA" and "TINY" not in syms and "PENNY" not in syms and "SPYX" not in syms

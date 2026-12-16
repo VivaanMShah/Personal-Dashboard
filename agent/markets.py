@@ -7,13 +7,13 @@ The first list is the market overview; the rest count as watchlists (±move aler
 import json
 import re
 import threading
-from .config import DATA, load
 import time
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from . import refresh
-from . import sources
 
+from . import refresh, sources
+from .config import DATA, load
 
 # ---- Named ticker lists ("Indices & macro", "Watchlist", anything you add).
 LISTS_FILE = DATA / "market_lists.json"
@@ -93,8 +93,14 @@ def all_symbols(lists) -> list:
 def build_lists(lists, quotes) -> dict:
     """Snapshot keys: market_lists (for the page), plus market/watchlist for brief, alerts and Jarvis."""
     by = {q["symbol"]: q for q in quotes}
-    out = [{"name": l["name"], "quotes": [by[s] for s in l["symbols"] if s in by],
-            "missing": [s for s in l["symbols"] if s not in by]} for l in lists]
+    out = [
+        {
+            "name": l["name"],
+            "quotes": [by[s] for s in l["symbols"] if s in by],
+            "missing": [s for s in l["symbols"] if s not in by],
+        }
+        for l in lists
+    ]
     watch, seen = [], set(lists[0]["symbols"]) if lists else set()
     for l in lists[1:]:
         for s in l["symbols"]:
@@ -139,6 +145,7 @@ def validate_holdings(positions) -> list:
 
 def save_positions(positions, source="Manual") -> dict:
     from datetime import datetime
+
     d = load_holdings()
     d["positions"] = validate_holdings(positions)
     d["synced_at"] = datetime.now().isoformat(timespec="seconds")
@@ -181,7 +188,9 @@ def build_holdings(fetch=None) -> dict:
             price, pct = qt["price"], qt["change_pct"]
             value = price * p["shares"]
             prev = value / (1 + pct / 100)
-            row.update(price=price, value=round(value, 2), day_pl=round(value - prev, 2), day_pct=pct, name=qt.get("name"))
+            row.update(
+                price=price, value=round(value, 2), day_pl=round(value - prev, 2), day_pct=pct, name=qt.get("name")
+            )
             asof = max(asof or "", qt.get("asof") or "")
             if p["avg_cost"]:
                 cost = p["avg_cost"] * p["shares"]
@@ -196,8 +205,10 @@ def build_holdings(fetch=None) -> dict:
         r["weight"] = round(r["value"] / value * 100, 1) if value and r["value"] else None
     rows.sort(key=lambda r: -(r["value"] or 0))
     totals = {
-        "value": round(value + out["cash"], 2), "invested": round(value, 2),
-        "day_pl": round(day, 2), "day_pct": round(day / (value - day) * 100, 2) if value - day else None,
+        "value": round(value + out["cash"], 2),
+        "invested": round(value, 2),
+        "day_pl": round(day, 2),
+        "day_pct": round(day / (value - day) * 100, 2) if value - day else None,
         "total_pl": round(sum(r["value"] for r in costed) - cost, 2) if costed else None,
         "total_pct": round((sum(r["value"] for r in costed) / cost - 1) * 100, 2) if cost else None,
     }
@@ -253,4 +264,6 @@ def market_quote(symbol: str):
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception:
-        raise HTTPException(404, f"No quote for {symbol.upper()}. Check the ticker (Yahoo format, e.g. BRK-B, ^GSPC, BTC-USD).")
+        raise HTTPException(
+            404, f"No quote for {symbol.upper()}. Check the ticker (Yahoo format, e.g. BRK-B, ^GSPC, BTC-USD)."
+        )

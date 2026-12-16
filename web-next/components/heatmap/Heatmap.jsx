@@ -56,7 +56,10 @@ export default function Heatmap() {
   const load = useCallback((force) => {
     setBusy(true);
     return api(`/api/heatmap${force ? "?force=true" : ""}`)
-      .then((d) => { setData(d); setErr(""); })
+      .then((d) => {
+        setData(d);
+        setErr("");
+      })
       .catch((e) => setErr(e.message))
       .finally(() => setBusy(false));
   }, []);
@@ -64,9 +67,14 @@ export default function Heatmap() {
   // load, then poll every minute while the page is visible
   useEffect(() => {
     load(false);
-    const t = setInterval(() => { if (document.visibilityState === "visible") load(false); }, 60000);
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") load(false);
+    }, 60000);
     const c = setInterval(() => setNow(Date.now()), 5000);
-    return () => { clearInterval(t); clearInterval(c); };
+    return () => {
+      clearInterval(t);
+      clearInterval(c);
+    };
   }, [load]);
 
   // new tickers get their sector looked up in the background: check back shortly instead of in a minute
@@ -107,7 +115,10 @@ export default function Heatmap() {
 
   const layout = useMemo(() => {
     if (!tiles.length || !size.w || !size.h) return { groups: [], tiles: [] };
-    const weights = tiles.map((t) => t.weight).filter(Boolean).sort((a, b) => a - b);
+    const weights = tiles
+      .map((t) => t.weight)
+      .filter(Boolean)
+      .sort((a, b) => a - b);
     const median = weights[Math.floor(weights.length / 2)] || 1;
     const groups = new Map();
     for (const t of tiles) {
@@ -133,20 +144,36 @@ export default function Heatmap() {
     setEditErr("");
     try {
       // viewing one list: take it out of that list; viewing All: out of every list
-      await editLists((ls) => ls.map((l) => (listName === ALL || l.name === listName ? { ...l, symbols: l.symbols.filter((x) => x !== t.symbol) } : l)));
+      await editLists((ls) =>
+        ls.map((l) =>
+          listName === ALL || l.name === listName ? { ...l, symbols: l.symbols.filter((x) => x !== t.symbol) } : l,
+        ),
+      );
     } catch (e) {
       setEditErr(String(e.message || e));
     } finally {
-      setGone((g) => { const n = new Set(g); n.delete(t.symbol); return n; });
+      setGone((g) => {
+        const n = new Set(g);
+        n.delete(t.symbol);
+        return n;
+      });
     }
   };
   const add = async (e) => {
     e.preventDefault();
-    const syms = adding.toUpperCase().split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+    const syms = adding
+      .toUpperCase()
+      .split(/[\s,]+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
     if (!syms.length || !target) return;
     setEditErr("");
     try {
-      await editLists((ls) => ls.map((l) => (l.name === target ? { ...l, symbols: [...l.symbols, ...syms.filter((x) => !l.symbols.includes(x))] } : l)));
+      await editLists((ls) =>
+        ls.map((l) =>
+          l.name === target ? { ...l, symbols: [...l.symbols, ...syms.filter((x) => !l.symbols.includes(x))] } : l,
+        ),
+      );
       setAdding("");
       setFresh(new Set(syms));
       setTimeout(() => setFresh(new Set()), 1200);
@@ -166,23 +193,42 @@ export default function Heatmap() {
       setNewList(null);
       set({ list: name });
       setEdit(true); // straight into adding tickers
-    } catch (x) { setEditErr(String(x.message || x)); }
+    } catch (x) {
+      setEditErr(String(x.message || x));
+    }
   };
   const renameList = async (old) => {
     const name = (window.prompt("Rename list", old) || "").trim();
     if (!name || name === old) return;
-    try { await editLists((ls) => ls.map((l) => (l.name === old ? { ...l, name } : l))); set({ list: name }); }
-    catch (x) { setEditErr(String(x.message || x)); }
+    try {
+      await editLists((ls) => ls.map((l) => (l.name === old ? { ...l, name } : l)));
+      set({ list: name });
+    } catch (x) {
+      setEditErr(String(x.message || x));
+    }
   };
   const dropList = async (name) => {
     const l = lists.find((x) => x.name === name);
     if (l?.symbols.length && !window.confirm(`Delete "${name}" and its ${l.symbols.length} tickers?`)) return;
-    try { await editLists((ls) => ls.filter((x) => x.name !== name)); if (listName === name) set({ list: ALL }); }
-    catch (x) { setEditErr(String(x.message || x)); }
+    try {
+      await editLists((ls) => ls.filter((x) => x.name !== name));
+      if (listName === name) set({ list: ALL });
+    } catch (x) {
+      setEditErr(String(x.message || x));
+    }
   };
   // hold a tile ~half a second to start jiggling, like the iPhone home screen
-  const holdStart = () => { clearTimeout(press.current); press.current = setTimeout(() => { press.current = "fired"; setEdit(true); setHover(null); }, 550); };
-  const holdEnd = () => { if (press.current !== "fired") clearTimeout(press.current); };
+  const holdStart = () => {
+    clearTimeout(press.current);
+    press.current = setTimeout(() => {
+      press.current = "fired";
+      setEdit(true);
+      setHover(null);
+    }, 550);
+  };
+  const holdEnd = () => {
+    if (press.current !== "fired") clearTimeout(press.current);
+  };
   useEffect(() => {
     if (!edit) return;
     const esc = (e) => e.key === "Escape" && setEdit(false);
@@ -205,103 +251,265 @@ export default function Heatmap() {
       <section className="card hm">
         <div className="hm-top">
           <div className="hm-title">
-            <h2 style={{ margin: 0 }}><span className="ic">▦</span>Heatmap</h2>
+            <h2 style={{ margin: 0 }}>
+              <span className="ic">▦</span>Heatmap
+            </h2>
             <span className="dim hm-breadth">
               <span className="up">▲ {up}</span> <span className="down">▼ {down}</span>
               {data?.asof && <> · as of {fmtDate(data.asof + "T12:00")}</>}
             </span>
           </div>
-          <form className="hm-jump" onSubmit={(e) => { e.preventDefault(); const s = jump.trim().toUpperCase(); if (s) { open(s); setJump(""); } }}>
-            <input className="input" value={jump} onChange={(e) => setJump(e.target.value)} placeholder="Ticker…" aria-label="Look up a ticker" />
+          <form
+            className="hm-jump"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const s = jump.trim().toUpperCase();
+              if (s) {
+                open(s);
+                setJump("");
+              }
+            }}
+          >
+            <input
+              className="input"
+              value={jump}
+              onChange={(e) => setJump(e.target.value)}
+              placeholder="Ticker…"
+              aria-label="Look up a ticker"
+            />
           </form>
-          <button className={`btn sm ${edit ? "acc" : ""}`} onClick={() => { setEdit((v) => !v); setHover(null); setEditErr(""); }}>{edit ? "Done" : "Edit"}</button>
-          <button className="cz-b" onClick={() => load(true)} disabled={busy} title={`Refresh · updated ${ago(data?.updated, now)}`}>
+          <button
+            className={`btn sm ${edit ? "acc" : ""}`}
+            onClick={() => {
+              setEdit((v) => !v);
+              setHover(null);
+              setEditErr("");
+            }}
+          >
+            {edit ? "Done" : "Edit"}
+          </button>
+          <button
+            className="cz-b"
+            onClick={() => load(true)}
+            disabled={busy}
+            title={`Refresh · updated ${ago(data?.updated, now)}`}
+          >
             {busy ? <span className="spin" /> : "↻"}
           </button>
         </div>
 
         <div className="hm-controls">
           <div className="hm-lists">
-            {[{ name: ALL, label: "All" }, ...lists.map((l) => ({ name: l.name, label: l.name, n: l.symbols.length }))].map((l) => (
+            {[
+              { name: ALL, label: "All" },
+              ...lists.map((l) => ({ name: l.name, label: l.name, n: l.symbols.length })),
+            ].map((l) => (
               <span key={l.name} className={`hm-chip-w ${edit && l.name !== ALL ? "jig" : ""}`}>
-                <button className={`hm-chip ${listName === l.name ? "on" : ""}`} onClick={() => set({ list: l.name })}
-                  onDoubleClick={() => edit && l.name !== ALL && renameList(l.name)} title={edit && l.name !== ALL ? "Double-click to rename" : undefined}>
-                  {l.label}{l.n != null && <span>{l.n}</span>}
+                <button
+                  className={`hm-chip ${listName === l.name ? "on" : ""}`}
+                  onClick={() => set({ list: l.name })}
+                  onDoubleClick={() => edit && l.name !== ALL && renameList(l.name)}
+                  title={edit && l.name !== ALL ? "Double-click to rename" : undefined}
+                >
+                  {l.label}
+                  {l.n != null && <span>{l.n}</span>}
                 </button>
                 {edit && l.name !== ALL && lists.length > 1 && (
-                  <button className="hm-x hm-lx" onClick={() => dropList(l.name)} aria-label={`Delete list ${l.name}`}>✕</button>
+                  <button className="hm-x hm-lx" onClick={() => dropList(l.name)} aria-label={`Delete list ${l.name}`}>
+                    ✕
+                  </button>
                 )}
               </span>
             ))}
             {newList === null ? (
-              <button className="hm-chip hm-new" onClick={() => { setNewList(""); setEditErr(""); }} title="New list">+ List</button>
+              <button
+                className="hm-chip hm-new"
+                onClick={() => {
+                  setNewList("");
+                  setEditErr("");
+                }}
+                title="New list"
+              >
+                + List
+              </button>
             ) : (
               <form className="hm-newf" onSubmit={makeList}>
-                <input className="input" autoFocus value={newList} maxLength={40} placeholder="List name"
-                  onChange={(e) => setNewList(e.target.value)} onBlur={(e) => !e.target.value.trim() && setNewList(null)}
-                  onKeyDown={(e) => e.key === "Escape" && setNewList(null)} aria-label="New list name" />
+                <input
+                  className="input"
+                  autoFocus
+                  value={newList}
+                  maxLength={40}
+                  placeholder="List name"
+                  onChange={(e) => setNewList(e.target.value)}
+                  onBlur={(e) => !e.target.value.trim() && setNewList(null)}
+                  onKeyDown={(e) => e.key === "Escape" && setNewList(null)}
+                  aria-label="New list name"
+                />
                 {editErr && !edit && <span className="down hm-add-err">{editErr}</span>}
               </form>
             )}
           </div>
           <div className="hm-opts">
-            <div className="hm-opt"><span>Color</span>
-              <div className="seg">{Object.entries(METRICS).map(([k, [l]]) => <button key={k} className={hm.metric === k ? "on" : ""} onClick={() => set({ metric: k })}>{l}</button>)}</div>
+            <div className="hm-opt">
+              <span>Color</span>
+              <div className="seg">
+                {Object.entries(METRICS).map(([k, [l]]) => (
+                  <button key={k} className={hm.metric === k ? "on" : ""} onClick={() => set({ metric: k })}>
+                    {l}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="hm-opt"><span>Group</span>
-              <div className="seg">{[["sector", "Sector"], ["list", "List"]].map(([k, l]) => <button key={k} className={hm.group === k ? "on" : ""} onClick={() => set({ group: k })}>{l}</button>)}</div>
+            <div className="hm-opt">
+              <span>Group</span>
+              <div className="seg">
+                {[
+                  ["sector", "Sector"],
+                  ["list", "List"],
+                ].map(([k, l]) => (
+                  <button key={k} className={hm.group === k ? "on" : ""} onClick={() => set({ group: k })}>
+                    {l}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="hm-opt"><span>Size</span>
-              <div className="seg">{[["activity", "Activity"], ["equal", "Equal"]].map(([k, l]) => <button key={k} className={hm.size === k ? "on" : ""} title={k === "activity" ? "Tile area follows dollar volume traded" : "All tiles the same size"} onClick={() => set({ size: k })}>{l}</button>)}</div>
+            <div className="hm-opt">
+              <span>Size</span>
+              <div className="seg">
+                {[
+                  ["activity", "Activity"],
+                  ["equal", "Equal"],
+                ].map(([k, l]) => (
+                  <button
+                    key={k}
+                    className={hm.size === k ? "on" : ""}
+                    title={k === "activity" ? "Tile area follows dollar volume traded" : "All tiles the same size"}
+                    onClick={() => set({ size: k })}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
 
         {edit && (
           <form className="hm-add" onSubmit={add}>
-            <input className="input" autoFocus value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add tickers: TSLA, AMD…" aria-label="Tickers to add" />
+            <input
+              className="input"
+              autoFocus
+              value={adding}
+              onChange={(e) => setAdding(e.target.value)}
+              placeholder="Add tickers: TSLA, AMD…"
+              aria-label="Tickers to add"
+            />
             {listName === ALL ? (
-              <select className="input" value={target} onChange={(e) => setAddTo(e.target.value)} aria-label="Add to list">
-                {lists.map((l) => <option key={l.name}>{l.name}</option>)}
+              <select
+                className="input"
+                value={target}
+                onChange={(e) => setAddTo(e.target.value)}
+                aria-label="Add to list"
+              >
+                {lists.map((l) => (
+                  <option key={l.name}>{l.name}</option>
+                ))}
               </select>
-            ) : <span className="hm-add-to">to <b>{listName}</b></span>}
-            <button className="btn sm acc" disabled={!adding.trim() || busy}>+ Add</button>
+            ) : (
+              <span className="hm-add-to">
+                to <b>{listName}</b>
+              </span>
+            )}
+            <button className="btn sm acc" disabled={!adding.trim() || busy}>
+              + Add
+            </button>
             <span className="sp" />
             <span className="hm-add-tip">Tap ✕ to remove</span>
             {editErr && <span className="down hm-add-err">{editErr}</span>}
           </form>
         )}
         {err && !data && <div className="empty">Couldn't load quotes: {err}</div>}
-        {!data && !err && <div className="hm-box"><div className="skel" style={{ height: "100%", marginTop: 0 }} /></div>}
+        {!data && !err && (
+          <div className="hm-box">
+            <div className="skel" style={{ height: "100%", marginTop: 0 }} />
+          </div>
+        )}
         {data && !tiles.length && (
           <div className="hm-box empty-state" style={{ display: "grid", placeItems: "center" }}>
-            <div><div className="orb">▦</div>This list is empty.</div>
+            <div>
+              <div className="orb">▦</div>This list is empty.
+            </div>
           </div>
         )}
         {data && !!tiles.length && (
           <div className={`hm-box ${edit ? "jiggle" : ""}`} ref={boxRef} onMouseLeave={() => setHover(null)}>
-            {layout.groups.map((g) => g.header && (
-              <div key={g.name} className="hm-group" style={{ left: g.x, top: g.y, width: g.w }}>{g.name}</div>
-            ))}
+            {layout.groups.map(
+              (g) =>
+                g.header && (
+                  <div key={g.name} className="hm-group" style={{ left: g.x, top: g.y, width: g.w }}>
+                    {g.name}
+                  </div>
+                ),
+            )}
             {layout.tiles.map((t, i) => {
               const v = t[key];
               const m = Math.min(t.w, t.h);
               const fs = Math.max(10, Math.min(28, m / 3.6));
               return (
-                <div key={t.group + t.symbol} role="button" tabIndex={0}
+                <div
+                  key={t.group + t.symbol}
+                  role="button"
+                  tabIndex={0}
                   className={`hm-tile ${selected === t.symbol ? "sel" : ""} ${gone.has(t.symbol) ? "gone" : ""} ${fresh.has(t.symbol) ? "fresh" : ""}`}
-                  style={{ left: t.x, top: t.y, width: t.w, height: t.h, ...tileStyle(v, cap), "--d": `${-((i * 137) % 300)}ms`, "--a": i % 2 ? 1 : -1 }}
-                  onClick={() => { if (press.current === "fired") { press.current = null; return; } if (!edit) open(t.symbol); }}
+                  style={{
+                    left: t.x,
+                    top: t.y,
+                    width: t.w,
+                    height: t.h,
+                    ...tileStyle(v, cap),
+                    "--d": `${-((i * 137) % 300)}ms`,
+                    "--a": i % 2 ? 1 : -1,
+                  }}
+                  onClick={() => {
+                    if (press.current === "fired") {
+                      press.current = null;
+                      return;
+                    }
+                    if (!edit) open(t.symbol);
+                  }}
                   onKeyDown={(e) => e.key === "Enter" && !edit && open(t.symbol)}
-                  onPointerDown={holdStart} onPointerUp={holdEnd} onPointerLeave={holdEnd}
+                  onPointerDown={holdStart}
+                  onPointerUp={holdEnd}
+                  onPointerLeave={holdEnd}
                   onMouseMove={(e) => !edit && move(e, t)}
-                  aria-label={`${t.symbol} ${fmtPct(v)}`}>
-                  {edit && <button className="hm-x" onClick={(e) => { e.stopPropagation(); remove(t); }} title={`Remove ${t.symbol}`} aria-label={`Remove ${t.symbol}`}>✕</button>}
+                  aria-label={`${t.symbol} ${fmtPct(v)}`}
+                >
+                  {edit && (
+                    <button
+                      className="hm-x"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        remove(t);
+                      }}
+                      title={`Remove ${t.symbol}`}
+                      aria-label={`Remove ${t.symbol}`}
+                    >
+                      ✕
+                    </button>
+                  )}
                   {m > 30 && t.w > 44 && (
                     <span className="hm-in" style={{ fontSize: fs }}>
                       <b>{t.symbol.replace(/^\^/, "")}</b>
-                      {m > 44 && <span className="hm-v" style={{ fontSize: Math.max(10, fs * 0.62) }}>{fmtPct(v)}</span>}
-                      {m > 110 && t.w > 140 && <span className="hm-n" style={{ fontSize: Math.max(10, fs * 0.45) }}>{t.name}</span>}
+                      {m > 44 && (
+                        <span className="hm-v" style={{ fontSize: Math.max(10, fs * 0.62) }}>
+                          {fmtPct(v)}
+                        </span>
+                      )}
+                      {m > 110 && t.w > 140 && (
+                        <span className="hm-n" style={{ fontSize: Math.max(10, fs * 0.45) }}>
+                          {t.name}
+                        </span>
+                      )}
                     </span>
                   )}
                 </div>
@@ -319,30 +527,59 @@ export default function Heatmap() {
         </div>
       </section>
 
-      <StockPanel symbol={selected} onClose={() => open(null)} lists={lists} order={order}
-        onNav={(sym) => open(sym)} onListsChanged={() => load(true)} />
+      <StockPanel
+        symbol={selected}
+        onClose={() => open(null)}
+        lists={lists}
+        order={order}
+        onNav={(sym) => open(sym)}
+        onListsChanged={() => load(true)}
+      />
     </>
   );
 }
 
 function Tooltip({ h, box, metricKey }) {
   const t = h.tile;
-  const W = 250, H = 190;
+  const W = 250,
+    H = 190;
   const left = h.x + 16 + W > box.w ? Math.max(4, h.x - W - 16) : h.x + 16;
   const top = Math.min(Math.max(4, h.y - 20), Math.max(4, box.h - H));
   const rangePos = t.high > t.low ? ((t.price - t.low) / (t.high - t.low)) * 100 : 50;
   return (
     <div className="hm-tip" style={{ left, top, width: W }}>
       <div className="hm-tip-h">
-        <b>{t.symbol}</b><span className={`chg ${(t.change_pct ?? 0) >= 0 ? "up" : "down"}`}>{fmtPct(t.change_pct)}</span>
+        <b>{t.symbol}</b>
+        <span className={`chg ${(t.change_pct ?? 0) >= 0 ? "up" : "down"}`}>{fmtPct(t.change_pct)}</span>
       </div>
-      <div className="dim hm-tip-name">{t.name}{t.sector && t.sector !== "Unclassified" ? ` · ${t.sector}` : ""}</div>
-      <div className="hm-tip-px mono">{fmtNum(t.price)} <span className={(t.change ?? 0) >= 0 ? "up" : "down"}>{(t.change ?? 0) >= 0 ? "+" : ""}{fmtNum(t.change)}</span></div>
+      <div className="dim hm-tip-name">
+        {t.name}
+        {t.sector && t.sector !== "Unclassified" ? ` · ${t.sector}` : ""}
+      </div>
+      <div className="hm-tip-px mono">
+        {fmtNum(t.price)}{" "}
+        <span className={(t.change ?? 0) >= 0 ? "up" : "down"}>
+          {(t.change ?? 0) >= 0 ? "+" : ""}
+          {fmtNum(t.change)}
+        </span>
+      </div>
       <Spark data={t.spark} height={34} />
-      <div className="hm-tip-row"><span>Week</span><span className={(t.chg_5d ?? 0) >= 0 ? "up" : "down"}>{fmtPct(t.chg_5d)}</span>
-        <span>Month</span><span className={(t.chg_1m ?? 0) >= 0 ? "up" : "down"}>{fmtPct(t.chg_1m)}</span></div>
-      <div className="hm-range"><span className="mono">{fmtNum(t.low)}</span><i><b style={{ left: `${rangePos}%` }} /></i><span className="mono">{fmtNum(t.high)}</span></div>
-      <div className="dim" style={{ fontSize: 11.5 }}>Volume {fmtVol(t.volume)} · in {t.lists.join(", ")}</div>
+      <div className="hm-tip-row">
+        <span>Week</span>
+        <span className={(t.chg_5d ?? 0) >= 0 ? "up" : "down"}>{fmtPct(t.chg_5d)}</span>
+        <span>Month</span>
+        <span className={(t.chg_1m ?? 0) >= 0 ? "up" : "down"}>{fmtPct(t.chg_1m)}</span>
+      </div>
+      <div className="hm-range">
+        <span className="mono">{fmtNum(t.low)}</span>
+        <i>
+          <b style={{ left: `${rangePos}%` }} />
+        </i>
+        <span className="mono">{fmtNum(t.high)}</span>
+      </div>
+      <div className="dim" style={{ fontSize: 11.5 }}>
+        Volume {fmtVol(t.volume)} · in {t.lists.join(", ")}
+      </div>
     </div>
   );
 }

@@ -16,8 +16,8 @@ def test_save_list_delete(disk):
     chats_api.save_chat("abc1", dict(chat))
     chats_api.save_chat("abc2", {**chat, "id": "abc2", "at": 9})
     got = chats_api.list_chats()["chats"]
-    assert [x["id"] for x in got] == ["abc2", "abc1"]          # newest first
-    assert "live" not in got[1]["messages"][0]                  # streaming flag isn't stored
+    assert [x["id"] for x in got] == ["abc2", "abc1"]  # newest first
+    assert "live" not in got[1]["messages"][0]  # streaming flag isn't stored
     chats_api.delete_chat("abc1")
     assert [x["id"] for x in chats_api.list_chats()["chats"]] == ["abc2"]
     assert list((disk / "chats" / "deleted").glob("abc1-*.json"))  # moved, not erased

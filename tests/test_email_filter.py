@@ -42,15 +42,19 @@ def test_rules_override():
 def test_apply_rules_moves_mail():
     email_filter.save_rule("news@ok.com", "always")
     email_filter.save_rule("bob@x.com", "never")
-    snap = {"email": [{"id": "1", "from_email": "bob@x.com"}],
-            "email_hidden": [{"id": "2", "from_email": "news@ok.com", "hidden": "automated sender"}]}
+    snap = {
+        "email": [{"id": "1", "from_email": "bob@x.com"}],
+        "email_hidden": [{"id": "2", "from_email": "news@ok.com", "hidden": "automated sender"}],
+    }
     email_filter.apply_rules(snap)
     assert [m["id"] for m in snap["email"]] == ["2"] and "hidden" not in snap["email"][0]
     assert snap["email_hidden"][0]["hidden"] == "you muted this sender"
 
 
-MSGS = [{"id": "a", "from": "Prof", "from_email": "p@osu.edu", "title": "HW 4 extension", "snippet": "..."},
-        {"id": "b", "from": "Rando", "from_email": "r@x.com", "title": "Buy now", "snippet": "..."}]
+MSGS = [
+    {"id": "a", "from": "Prof", "from_email": "p@osu.edu", "title": "HW 4 extension", "snippet": "..."},
+    {"id": "b", "from": "Rando", "from_email": "r@x.com", "title": "Buy now", "snippet": "..."},
+]
 
 
 def test_judge_caches_and_parses():
@@ -58,8 +62,12 @@ def test_judge_caches_and_parses():
 
     def llm(prompt, cfg):
         calls.append(prompt)
-        return json.dumps([{"id": "a", "relevant": True, "why": "class deadline", "summary": "HW 4 moved to Fri"},
-                           {"id": "b", "relevant": False, "why": "cold sales"}])
+        return json.dumps(
+            [
+                {"id": "a", "relevant": True, "why": "class deadline", "summary": "HW 4 moved to Fri"},
+                {"id": "b", "relevant": False, "why": "cold sales"},
+            ]
+        )
 
     v = email_filter.judge(MSGS, {}, llm)
     assert v["a"]["relevant"] and v["a"]["summary"] == "HW 4 moved to Fri" and not v["b"]["relevant"]
