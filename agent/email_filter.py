@@ -129,7 +129,7 @@ def apply_rules(snap: dict) -> dict:
     return snap
 
 
-# ---------------- relevance (step 2) ----------------
+# --- Relevance (step 2) ---
 PROMPT = """You screen email for Vivaan, a college student at Ohio State (engineering / CS) who also follows markets.
 For each email decide if it deserves his attention: written by a real person (professor, TA, advisor, classmate,
 recruiter, family, club member) and either asks something of him, affects his classes/work/plans, or he'd clearly want it.
@@ -187,7 +187,7 @@ def judge(msgs, cfg, llm_fn=None) -> dict:
 
 
 def _ask(prompt, cfg):
-    """Your local model (see llm/jobs.py). If it's off, judge() keeps every email rather than guessing."""
+    """Your local model (llm.small). If it's off, judge() keeps every email rather than guessing."""
     from . import llm
 
     return llm.small(prompt, cfg, system="Return only a valid JSON list.")[0]

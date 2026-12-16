@@ -224,7 +224,7 @@ def markers(ctx) -> list[dict]:
     return sorted(m, key=lambda x: x["time"])
 
 
-# ---------------- streamed brief ----------------
+# --- Streamed brief ---
 def prompt(ctx: dict, today: date | None = None) -> str:
     today = today or date.today()
     if ctx["type"] == "topic":

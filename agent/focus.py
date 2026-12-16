@@ -48,7 +48,7 @@ def active(now: datetime | None = None) -> bool:
     return bool(s) and s["ends"] > (now or datetime.now()).isoformat()
 
 
-# ---------------- PC actions (Windows; no-ops elsewhere) ----------------
+# --- PC actions (Windows; no-ops elsewhere) ---
 def _toasts(enable: bool | None):
     """Set Windows toasts on/off; returns the previous value (1/0/None)."""
     if os.name != "nt":
@@ -109,7 +109,7 @@ def _open(target: str):
         os.startfile(target)  # noqa: S606 (a link or file he picked for the task)
 
 
-# ---------------- start / stop ----------------
+# --- Start / stop ---
 def start(
     title: str, minutes: float, opts: dict | None = None, cfg: dict | None = None, now: datetime | None = None
 ) -> dict:

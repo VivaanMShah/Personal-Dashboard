@@ -1,7 +1,7 @@
 """Turn the agent on and off: the local model (Basalt) and the Hermes bots (the gateway behind Discord).
 
 The dashboard server stays up either way (its watchdog restarts it), so this works from any of your devices on
-Tailscale even while the bots are off. Used by routes/power.py, the header's power button and `dash agent`.
+Tailscale even while the bots are off. Used by the header's power button, `dash agent` and /api/power (below).
 The gateway serves every Hermes profile, so "bot" switches the regular and the admin bot together.
 """
 
@@ -21,7 +21,6 @@ from . import llm
 from .config import load
 from .hermes import acp
 
-# ---- Turn the agent on and off: the local model (Basalt) and the Hermes bots (the gateway behind Discord).
 WHAT = ("model", "bot", "all")
 _lock = threading.Lock()
 
@@ -114,7 +113,7 @@ def switch(cfg, what: str, on: bool, force: bool = False) -> dict:
     return {**status(cfg), "errors": errors}
 
 
-# ---- Agent on/off from any of your devices.
+# --- Routes ---
 router = APIRouter()
 
 

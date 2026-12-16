@@ -1,4 +1,6 @@
-"""Your own tasks, stored in SQLite."""
+"""Your own tasks, kept in SQLite (data/tasks.db), plus the routes for the Tasks card: adding, finishing and undoing
+tasks, hiding Carmen or Notion items you've already handed in, and editing Notion tasks.
+"""
 
 import re
 import sqlite3
@@ -12,7 +14,7 @@ from pydantic import BaseModel
 from . import refresh, sources
 from .config import DATA, load
 
-# ---- Your own tasks, stored in SQLite.
+# --- Storage ---
 DB = DATA / "tasks.db"
 
 
@@ -113,7 +115,7 @@ def done_today():
         return c.execute("SELECT COUNT(*) FROM tasks WHERE done = 1 AND completed >= ?", (today,)).fetchone()[0]
 
 
-# ---- Tasks: your own list, Carmen/Notion items you mark submitted, Notion edits, and the one-click links
+# --- Routes ---
 router = APIRouter()
 
 

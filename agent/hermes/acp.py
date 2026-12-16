@@ -23,7 +23,7 @@ from pathlib import Path
 
 from ..config import ROOT
 
-# ---- The Chat tab's modes and which agent runs each one.
+# --- Modes ---
 BASE = (
     "You're the agent inside Vivaan's personal dashboard. The `dashboard` tools have his tasks, calendar, "
     "email, portfolio, market quotes, news and daily brief: use them instead of guessing. Put a date on any "
@@ -170,7 +170,7 @@ def public() -> list[dict]:
     return [{"id": k, "label": v["label"], "tip": v["tip"], "agent": v["agent"]} for k, v in MODES.items()]
 
 
-# ---- A small Agent Client Protocol (ACP) client: runs `hermes acp` / `opencode acp` and talks JSON-RPC over stdio.
+# --- ACP client ---
 def kill_tree(p):
     """Kill a process and everything it started."""
     if p.poll() is None:
@@ -198,7 +198,7 @@ class ACPClient:
         self._write_lock = threading.Lock()
         self.stderr = collections.deque(maxlen=40)  # last lines, for error messages
 
-    # ---- lifecycle ----
+    # --- Lifecycle ---
     def start(self):
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         self.proc = subprocess.Popen(
@@ -226,7 +226,7 @@ class ACPClient:
                 slot[1] = {"error": {"message": "agent closed"}}
                 slot[0].set()
 
-    # ---- JSON-RPC ----
+    # --- JSON-RPC ---
     def _send(self, msg: dict):
         if not self.alive:
             raise ACPError("the agent process isn't running" + self._tail())

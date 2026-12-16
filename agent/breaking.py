@@ -68,7 +68,7 @@ OPINION = re.compile(
 )
 
 
-# ---------------- grouping and scoring ----------------
+# --- Grouping and scoring ---
 def _norm(title):
     """Headline words without the ' - Outlet' tail, filler words or punctuation."""
     t = re.sub(r"\s[-|–]\s[^-|–]{2,40}$", "", title or "")
@@ -179,7 +179,7 @@ def score(model, item, holds, recent=None, common=frozenset()):
     return max(0, min(10, sum(parts.values()))), parts
 
 
-# ---------------- state (data/breaking.json) ----------------
+# --- State (data/breaking.json) ---
 def _load():
     try:
         return json.loads(FILE.read_text(encoding="utf-8"))
@@ -198,7 +198,7 @@ def _save(s):
 _token = {"value": None, "exp": 0}
 
 
-# ---------------- fetching: Reddit and Google News ----------------
+# --- Fetching: Reddit and Google News ---
 def _reddit_token(b):
     """App-only OAuth token from a free Reddit 'script' app ([breaking] reddit_client_id / reddit_client_secret)."""
     if _token["value"] and time.time() < _token["exp"] - 60:
@@ -345,7 +345,7 @@ LANE_CAT = {
 }
 
 
-# ---------------- judging and confirming ----------------
+# --- Judging and confirming ---
 def judge(posts, cfg, llm_fn=None, shown=()):
     """{id: {score, why, topic, by}}. Local model; if it's off, a keyword guess so the tab still works."""
     b = cfg.get("breaking", {})
@@ -435,7 +435,7 @@ def confirm(topic, max_age_h=12):
     return out[:3]
 
 
-# ---------------- the poll (server loop) and the page ----------------
+# --- The poll (server loop) and the page ---
 def group(posts):
     """Same story from several outlets -> one post carrying every outlet (first headline wins)."""
     out = []

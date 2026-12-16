@@ -1,4 +1,4 @@
-"""Investing decision journal (#4): write down why you hold something, and let the dashboard hold you to it.
+"""Investing journal: write down why you hold something, and let the dashboard hold you to it.
 
     entries   one per symbol: thesis, what would make you sell, horizon, conviction 1-5, price + S&P 500 at the time
     checks    news/earnings/filings/big moves about that symbol (from the alerts the research desk already sends), judged
@@ -124,7 +124,7 @@ def _close_decision(sym):
         pass
 
 
-# ---------------- checks ----------------
+# --- Checks ---
 VERDICTS = ("intact", "weakened", "broken")
 
 
@@ -212,7 +212,7 @@ def _mentions(a, sym):
     return re.search(rf"(?<![A-Z]){re.escape(sym)}(?![A-Z])", text) is not None
 
 
-# ---------------- report card ----------------
+# --- Report card ---
 def report(prices: dict | None = None) -> dict:
     d = _load()
     es = list(d["entries"].values())

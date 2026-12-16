@@ -1,11 +1,8 @@
-"""Market heatmap (moved here from Microvest MarketInfo).
+"""Market heatmap: one tile per ticker in your lists, colored by how it moved.
 
-  data.py        tiles for your market lists + per-stock history with indicators
-  indicators.py  technical indicator math (SMA/EMA/BB/RSI/MACD/...)
-  sectors.py     sector + company name lookups, cached in data/sectors.json
-  api.py         /api/heatmap routes (mounted in agent/server.py)
-
-The page side lives in web-next/components/heatmap/.
+Tiles come from Yahoo Finance (cached briefly). Each ticker's sector and company name is looked up once and kept
+in data/sectors.json. Clicking a tile opens the stock panel, which asks for price history with whatever
+indicators you picked (the math is in indicators.py). The page side is web-next/components/heatmap/.
 """
 
 import json
@@ -24,10 +21,7 @@ from agent.sources import NAMES, YF_LOCK
 
 from .indicators import DEFAULT_INDICATORS, INDICATOR_GROUPS, INDICATOR_SPECS, compute_indicators
 
-# ---- Market heatmap (moved here from Microvest MarketInfo).
-
-
-# ---- Sector + company name per ticker, looked up once from Yahoo and kept in data/sectors.json.
+# --- Sectors and company names ---
 FILE = DATA / "sectors.json"
 RETRY_SECONDS = 24 * 3600  # failed lookups try again a day later
 _lock = threading.Lock()
@@ -114,7 +108,7 @@ def fill_missing(symbols) -> None:
     threading.Thread(target=run, daemon=True, name="sector-lookup").start()
 
 
-# ---- Heatmap data: one tile per ticker in your market lists, plus per-stock history with indicators.
+# --- Tiles and price history ---
 TILE_TTL = 60  # seconds; the page polls about once a minute
 HIST_TTL = 600
 _cache_lock = threading.Lock()
@@ -171,7 +165,7 @@ def _frame(df, symbol):
     return df
 
 
-# ---------------------------------------------------------------- tiles
+# --- Tiles ---
 def tiles(force: bool = False) -> dict:
     lists = markets.get()
     symbols = markets.all_symbols(lists)
@@ -246,7 +240,7 @@ def _with_sectors(data: dict) -> dict:
     return {**data, "tiles": tiles_, "sectors_pending": pending()}
 
 
-# ---------------------------------------------------------------- history + indicators
+# --- History + indicators ---
 def _history_frame(symbol: str) -> pd.DataFrame:
     with _cache_lock:
         hit = _hist.get(symbol)
@@ -343,7 +337,7 @@ def history(symbol: str, selected) -> dict:
     }
 
 
-# ---- /api/heatmap routes, mounted by agent/server.py.
+# --- Routes ---
 router = APIRouter(prefix="/api/heatmap")
 
 

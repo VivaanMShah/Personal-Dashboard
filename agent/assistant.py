@@ -18,7 +18,6 @@ from . import brief, llm, refresh, tasks
 from .config import DATA, load
 from .llm import json_list
 
-# ---- Today's ask box and the Ideas card: the model answers or suggests, and the server carries out the safe actions.
 SUGGEST_FILE = DATA / "suggestions.json"
 
 RULES = """You can change Vivaan's OWN task list (tasks tagged "mine #id"). Carmen/Notion/calendar items are read-only,
@@ -217,7 +216,7 @@ def suggestions(snap, cfg, force=False, engine=None):
     return out
 
 
-# ---- Ideas card and the ask box (agent/assistant.py): suggestions, accepting one, and asking a question.
+# --- Routes ---
 router = APIRouter()
 
 

@@ -1,4 +1,4 @@
-"""Self-editing dashboard (#7): "add a card that shows my GPU temp", asked from Discord (admin bot) or the page.
+"""Self-editing dashboard: "add a card that shows my GPU temp", asked from Discord (admin bot) or the page.
 
     propose(request)  copies the dashboard's code into data/selfedit/<id>/repo (no data, secrets, .git, node_modules),
                       runs OpenCode (Code mode) there headless, then builds the page in the copy so you can open a live

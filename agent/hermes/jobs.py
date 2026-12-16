@@ -1,7 +1,7 @@
 """Background Hermes runs that write notes: overnight research, earnings previews and recaps, the weekly
 review, trade-idea suggestions, study plans and email reply drafts.
 
-A job is one headless Hermes turn (agents/sessions.py) in a new Hermes session, so research notes show up
+A job is one headless Hermes turn (hermes/chat.py) in a new Hermes session, so research notes show up
 in Hermes and in the Chat list, where you can keep talking about them. Nothing waits for approval: any
 permission request is denied (the dashboard's Hermes has no file or terminal tools anyway).
 Jobs run one at a time and only while the local model is up. Notes: data/notes/<id>.json.
@@ -47,7 +47,7 @@ MODES = {
 }
 
 
-# ---------------- notes ----------------
+# --- Notes ---
 def _path(nid: str):
     if not re.fullmatch(r"[a-z0-9_-]{6,60}", nid or ""):
         raise KeyError("bad note id")
@@ -89,7 +89,7 @@ def delete(nid: str) -> bool:
     return False
 
 
-# ---------------- prompts (facts from the dashboard go in the prompt, so the model doesn't have to look) ----------------
+# --- Prompts (facts from the dashboard go in the prompt, so the model doesn't have to look) ---
 def _holding(symbol: str) -> str:
     from .. import markets
 
@@ -232,7 +232,7 @@ def plan_facts(today: date) -> str:
     )
 
 
-# ---------------- running ----------------
+# --- Running ---
 def submit(
     kind: str, symbol: str = "", email: dict | None = None, title: str | None = None, notify: bool = True
 ) -> dict:
@@ -351,7 +351,7 @@ def status() -> dict:
     return {"current": _worker["current"], "queued": _q.qsize()}
 
 
-# ---------------- schedule (called every minute by invest/loop.py) ----------------
+# --- Schedule (called every minute by invest/loop.py) ---
 def _at(spec: str, now: datetime) -> datetime | None:
     """ "02:30" (daily) or "sun 18:00" (weekly) -> today's run time, or None if not today."""
     m = re.fullmatch(r"(?:(mon|tue|wed|thu|fri|sat|sun)\s+)?(\d{1,2}):(\d{2})", (spec or "").strip().lower())

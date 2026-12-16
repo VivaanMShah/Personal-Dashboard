@@ -1,4 +1,6 @@
-"""Tiny JSON-file helpers shared by the invest modules (one file per feature in data/)."""
+"""Market data for the research desk: which tickers you care about, quotes, upcoming events, SEC filings,
+daily screens and market-wide discovery. Each feature keeps its own JSON file in data/.
+"""
 
 import json
 import os
@@ -13,7 +15,7 @@ import requests
 
 from ..config import DATA, load
 
-# ---- Tiny JSON-file helpers shared by the invest modules (one file per feature in data/).
+# --- JSON file helpers ---
 _LOCK = threading.RLock()
 
 
@@ -36,7 +38,7 @@ def lock():
     return _LOCK
 
 
-# ---- Which stocks you care about (holdings + watchlists) and spotting them in a headline.
+# --- Your tickers ---
 ALIASES = {
     "NVDA": ["nvidia"],
     "AAPL": ["apple"],
@@ -127,7 +129,7 @@ def tag(text: str, universe_: list[str], name_fn=names) -> list[str]:
     return hits
 
 
-# ---- Latest prices for a handful of symbols, cached a minute so several checks share one Yahoo call.
+# --- Quotes ---
 _cache: dict[str, tuple[float, dict]] = {}
 _lock = threading.Lock()
 TTL = 60
@@ -154,7 +156,7 @@ def get(symbols, fetch=None) -> dict[str, dict]:
     return fresh
 
 
-# ---- Upcoming dates that move your stocks: earnings and ex-dividend days (Yahoo Finance), FOMC decisions
+# --- Earnings, dividends and FOMC dates ---
 EVENTS = "events.json"
 FOMC_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 MONTHS = {
@@ -320,7 +322,7 @@ def alerts(now: datetime | None = None, cfg=None):
             )
 
 
-# ---- New SEC filings for your stocks, from SEC EDGAR's free JSON (no key).
+# --- SEC filings ---
 FILINGS = "filings.json"
 TICKERS_FILE = "sec_tickers.json"
 FORMS = {"8-K", "10-Q", "10-K", "6-K", "20-F", "S-1", "S-3", "SC 13D", "SC 13G", "SC 13D/A", "SC 13G/A", "4"}
@@ -515,7 +517,7 @@ def _worth_alert(f: dict) -> bool:
     return f["form"] in ("8-K", "S-1", "S-3", "SC 13D", "SC 13D/A")
 
 
-# ---- Daily screens over your holdings and watchlist: what's unusual today.
+# --- Daily screens ---
 SCREENS = "screens.json"
 
 
@@ -604,7 +606,7 @@ def refresh_screens(now: datetime | None = None, download=None, cfg=None) -> dic
     return d
 
 
-# ---- Discovery: stocks from the whole US market, not just your holdings and watchlist.
+# --- Discovery ---
 YAHOO_SCREENS = {
     "undervalued_growth_stocks": "undervalued growth",
     "undervalued_large_caps": "undervalued large cap",

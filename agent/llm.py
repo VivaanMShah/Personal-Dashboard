@@ -1,12 +1,10 @@
 """Everything that talks to a language model.
 
-local.py       which local model to use (Basalt; llama.cpp / Strata only if their config sections exist)
-client.py      LocalLLM: OpenAI-style streaming chat client with tool calls
-jobs.py        small() - one door for the small background jobs (brief, ideas, email check, ...)
-claude_cli.py  run() - the `claude -p` call, used only when Claude fallback is on or a tool asks for it
-process.py     Start/Stop the local model server from the page
-stats.py       a page-friendly digest of Basalt's /metrics + /v1/status
-text.py        helpers for reading model replies (first JSON list in a reply)
+The dashboard runs on your local model (Basalt). find() works out which server is up, LocalLLM is the streaming
+chat client, and small() is the single door for the little background jobs (brief, ideas, email check, ask box,
+breaking-news scoring). When the model is off those jobs are skipped, unless [ai] claude_fallback is on, in which
+case they go to `claude -p`. Also here: starting and stopping the model from the page, and a short summary of its
+speed and GPU use for the Chat tab.
 """
 
 import ctypes
@@ -25,10 +23,7 @@ from pydantic import BaseModel
 
 from .config import DATA, ROOT, load
 
-# ---- Everything that talks to a language model.
-
-
-# ---- Which local model to talk to. Every local-model call in the dashboard goes through find().
+# --- Finding the local model ---
 PORTS = [8099, 8080, 8081, 8082, 8083, 8000, 8001, 5000, 5001, 1234]
 _cache = {"at": 0.0, "val": None, "key": None}
 
@@ -113,7 +108,7 @@ def client(cfg, timeout=300):
     return LocalLLM(f["url"], f["model"], timeout=timeout, api_key=f["api_key"])
 
 
-# ---- OpenAI-style chat client for the local model (Basalt, or any /v1/chat/completions server), with tool calling and streaming.
+# --- Chat client ---
 class LLMError(RuntimeError):
     pass
 
@@ -305,7 +300,7 @@ class LocalLLM:
             return s.value
 
 
-# ---- Helpers for reading model replies.
+# --- Reading replies ---
 def json_list(raw):
     """First JSON list in a model reply. Tolerates <think> blocks, ```json fences and prose before/after."""
     raw = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S)
@@ -320,7 +315,7 @@ def json_list(raw):
     return []
 
 
-# ---- The Claude Code CLI (`claude -p`), for the few places that may use Claude instead of the local model:
+# --- Claude Code CLI ---
 DEFAULT_SYSTEM = "You write a short personal briefing. Plain text, no preamble, no markdown headers."
 
 
@@ -366,7 +361,7 @@ def run(exe, model, prompt, system=DEFAULT_SYSTEM):
     raise RuntimeError(f"claude failed: {last_err}")
 
 
-# ---- One door for every small AI job (brief, ideas, email check, Today's ask box, breaking-news scoring).
+# --- Small jobs ---
 class LocalOff(RuntimeError):
     """No local model is running (and Claude fallback is off)."""
 
@@ -396,7 +391,7 @@ def fallback(cfg) -> bool:
     return bool(cfg.get("ai", {}).get("claude_fallback", False))
 
 
-# ---- Start/stop your local model server from the page.
+# --- Starting and stopping the model ---
 PID = ROOT / "data" / "llama.pid"  # file names predate Basalt; kept so a running model is still found
 LOG = ROOT / "data" / "llama.log"
 ENGINES = ("basalt", "llamacpp")
@@ -537,7 +532,7 @@ def stop(cfg):
     return status(cfg)
 
 
-# ---- A small, page-friendly digest of Basalt's /metrics + /v1/status (speed, context, GPU, totals).
+# --- Speed and GPU stats ---
 def get_json(url, path, key, timeout=2):
     """GET url+path as JSON, or None if it fails."""
     try:
@@ -621,7 +616,7 @@ def basalt_stats(url, key):
     }
 
 
-# ---- Local model routes for the Chat tab: start/stop the model, see what it's doing, talk to it directly.
+# --- Routes ---
 router = APIRouter()
 
 

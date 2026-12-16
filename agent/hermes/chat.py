@@ -4,7 +4,7 @@ The page sends its copy of the conversation with every message. If that matches 
 seen, only the new message is sent. If not (a server restart, an edit, a regenerate, a delete), a fresh
 ACP session is opened and the earlier turns are replayed in the first prompt as a transcript.
 
-Events emitted (same shapes as agent/chat/loop.py, so ChatTab renders them unchanged):
+Events sent to the Chat tab:
   text/think {delta} · tool {id, tool, args, status: pending|running|ok|error|denied, result}
   context {used, size} · stats {tps, ttft, tokens, secs} · stopped · error {message} · done
 """
@@ -26,7 +26,7 @@ from ..config import DATA, ROOT, load
 from . import acp
 from .acp import ACPClient, ACPError
 
-# ---- One dashboard chat <-> one ACP session on Hermes or OpenCode, with its events turned into the Chat tab's.
+# --- Sessions ---
 MAX_AGENTS = 3  # agent processes kept alive at once; the least recently used is closed first
 IDLE_SECS = 30 * 60
 STATUS = {"pending": "running", "in_progress": "running", "completed": "ok", "failed": "error"}
@@ -218,7 +218,7 @@ class AgentSession:
         self._started = 0.0
         self._collect: list | None = None  # updates gathered silently (session/load, /undo)
 
-    # ---- process / session ----
+    # --- Process / session ---
     def _start(self, cfg, agent: str, cwd: str):
         """Make sure the right agent process is running for `cwd`."""
         if not (self.client and self.client.alive and self.agent == agent and self.cwd == cwd):
@@ -288,7 +288,7 @@ class AgentSession:
             self.client.close()
         self.client, self.acp_id = None, None
 
-    # ---- a turn ----
+    # --- A turn ---
     def run(
         self,
         mode: str,
@@ -393,7 +393,7 @@ class AgentSession:
                 pass
         self._cancel_pending()
 
-    # ---- approvals ----
+    # --- Approvals ---
     def resolve(self, call_id: str, decision: str) -> bool:
         p = self.pending.get(call_id)
         if not p:
@@ -440,7 +440,7 @@ class AgentSession:
         self.emit({"type": "tool", "id": cid, "status": "denied" if decision == "deny" else "running", "reason": ""})
         return {"outcome": {"outcome": "selected", "optionId": pick["optionId"]}}
 
-    # ---- streaming updates ----
+    # --- Streaming updates ---
     def _on_notify(self, method: str, params: dict):
         if method != "session/update" or params.get("sessionId") not in (None, self.acp_id):
             return
@@ -475,7 +475,7 @@ class AgentSession:
             self.emit({"type": "context", "used": u.get("used"), "size": u.get("size")})
 
 
-# ---- the registry of sessions ----
+# --- The registry of sessions ---
 SESSIONS: dict[str, AgentSession] = {}
 
 
@@ -505,7 +505,7 @@ def drop(sid: str):
         s.close()
 
 
-# ---- Hermes' own session list (so the Chat tab and Hermes show the same chats) ----
+# --- Hermes' own session list (so the Chat tab and Hermes show the same chats) ---
 # Hermes' ACP can only list and reopen sessions started over ACP (the dashboard's), so the list comes from its
 # session database (read-only) and other sessions (CLI, Discord, WhatsApp...) are read with `hermes sessions export`.
 HIDDEN_SOURCES = {"cron", "webhook", "push", "kanban", "tool", "one-shot"}  # `hermes sessions list` hides these too
@@ -626,7 +626,7 @@ def export_messages(rows: list[dict]) -> list[dict]:
     return msgs
 
 
-# ---- HTTP routes for the Chat tab's Hermes / OpenCode acp. Mounted at /api/agent.
+# --- Routes: /api/agent ---
 router = APIRouter(prefix="/api/agent")
 
 
@@ -799,7 +799,7 @@ def status():
     }
 
 
-# ---- Chat tab history on disk: one JSON file per chat in data/chats/, so chats survive a browser reset or a restart.
+# --- Saved chats: /api/chats ---
 DIR = DATA / "chats"
 TRASH = DIR / "deleted"
 ID = re.compile(r"^[a-z0-9]{1,24}$")

@@ -1,4 +1,7 @@
-"""Pull every source in parallel, write data/snapshot.json. No LLM calls here."""
+"""Pulls every source in parallel and writes data/snapshot.json. No model calls here.
+
+live_snapshot() is what the page and the chat tools read: the snapshot plus your live task list.
+"""
 
 import json
 import threading
@@ -12,7 +15,6 @@ from . import brief, loops, markets, sources
 from . import tasks as task_store
 from .config import DATA, load
 
-# ---- Pull every source in parallel, write data/snapshot.json. No LLM calls here.
 SNAP = DATA / "snapshot.json"
 _lock = threading.Lock()
 
@@ -227,7 +229,7 @@ def live_snapshot():
     return snap
 
 
-# ---- The Today page's data: snapshot, refresh, email sender rules, breaking news, and page prefs.
+# --- Routes ---
 router = APIRouter()
 UI_FILE = DATA / "ui.json"
 

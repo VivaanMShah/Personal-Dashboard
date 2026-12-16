@@ -6,7 +6,7 @@ export const rel = (p) => (p.startsWith("/") && !p.startsWith("//") ? "." + p : 
 export async function api(path, method = "GET", body) {
   const r = await fetch(rel(path), {
     method,
-    headers: { "X-Dash": "1", ...(body ? { "Content-Type": "application/json" } : {}) }, // X-Dash: see routes/power.py
+    headers: { "X-Dash": "1", ...(body ? { "Content-Type": "application/json" } : {}) }, // X-Dash: see agent/power.py
     body: body ? JSON.stringify(body) : undefined,
   });
   const j = await r.json().catch(() => ({}));
@@ -63,7 +63,7 @@ export function label(d) {
 
 export const fmtDate = (d) => new Date(d).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 
-// Start a Hermes job (POST /api/jobs) and wait for its note. Notes: /api/notes, written by agent/agents/jobs.py.
+// Start a Hermes job (POST /api/jobs) and wait for its note. Notes: /api/notes, written by agent/hermes/jobs.py.
 
 export const startJob = (kind, extra = {}) => api("/api/jobs", "POST", { kind, ...extra });
 

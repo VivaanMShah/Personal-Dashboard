@@ -108,7 +108,7 @@ def refresh(what: str):
     return {"started": what}
 
 
-# ---- trade ideas ----
+# --- Trade ideas ---
 class IdeaIn(BaseModel):
     symbol: str
     direction: str = "long"
@@ -152,7 +152,7 @@ def ideas_delete(idea_id: int):
     return {"ok": True}
 
 
-# ---- your alerts ----
+# --- Your alerts ---
 class AlertIn(BaseModel):
     kind: str  # price | move | reminder
     symbol: str | None = None
@@ -193,7 +193,7 @@ def custom_delete(alert_id: int):
     return {"ok": True}
 
 
-# ---- agent notes and jobs ----
+# --- Agent notes and jobs ---
 @router.get("/api/notes")
 def notes_list():
     return {"notes": jobs.notes(), "jobs": jobs.status()}

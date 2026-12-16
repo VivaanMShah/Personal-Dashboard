@@ -1,7 +1,12 @@
-"""Alerts card and notifications: deadline reminders, market moves, calendar pings, daily routines.
+"""Alerts and notifications.
 
-routines.py  the minute tick: find alerts, run routines, send them (Windows toast + ntfy), state in data/alerts.json
-links.py     signed one-click links for notification buttons (/a/done, /a/undo)
+Once a minute, tick() looks for things worth telling you about: deadlines getting close, big moves in your
+stocks, meetings about to start, and the daily routines (morning brief, market open and close). Each alert goes
+out as a Windows toast and a phone push (ntfy, or Discord through Hermes), at most once, and is logged in
+data/alerts.json for the Alerts card.
+
+Also here: alerts you set in chat ("tell me if NVDA drops 5%"), the signed one-click links in notifications
+(/a/done, /a/undo) and the Alerts card's routes.
 """
 
 import base64
@@ -22,10 +27,7 @@ from . import loops, refresh
 from .config import DATA, SECRETS, load, set_value
 from .invest import market
 
-# ---- Alerts card and notifications: deadline reminders, market moves, calendar pings, daily routines.
-
-
-# ---- Scheduled routines + alerts. No Claude here; routines use the local model if set, else a plain template.
+# --- Constants ---
 STATE = DATA / "alerts.json"
 # stocks = your holdings' news, earnings, filings and screens; ideas = trade-idea triggers; custom = alerts you set in chat
 KINDS = ("due", "market", "calendar", "routine", "breaking", "stocks", "ideas", "risk", "custom", "agent")
@@ -38,7 +40,7 @@ DEFAULT_ROUTINES = [
 ]
 
 
-# ---------------- state ----------------
+# --- State ---
 def load_state():
     try:
         s = json.loads(STATE.read_text(encoding="utf-8"))
@@ -66,7 +68,7 @@ def set_mute(kind, muted: bool):
     return s["muted"]
 
 
-# ---------------- helpers ----------------
+# --- Helpers ---
 def parse_dt(v):
     """ISO string -> naive local datetime (date-only -> midnight)."""
     if not v:
@@ -98,7 +100,7 @@ def _days_match(spec: str, d: datetime) -> bool:
     return False
 
 
-# ---------------- reminders ----------------
+# --- Reminders ---
 def reminder_stages(cfg) -> list[float]:
     """Hours before a deadline to remind, biggest first, e.g. [24, 3]. Old configs: [due_hours]."""
     a = cfg.get("alerts", {})
@@ -187,7 +189,7 @@ def quiet_now(cfg, now) -> bool:
     return (a <= t or t < b) if a > b else (a <= t < b)
 
 
-# ---------------- alerts ----------------
+# --- Alerts ---
 def find_alerts(snap: dict, now: datetime, cfg: dict) -> list[dict]:
     a = cfg.get("alerts", {})
     pct, mins = a.get("move_pct", 3), a.get("calendar_minutes", 15)
@@ -226,7 +228,7 @@ def find_alerts(snap: dict, now: datetime, cfg: dict) -> list[dict]:
     return out
 
 
-# ---------------- sending ----------------
+# --- Sending ---
 def toast_xml(title, message, url=None, link=None, done=None, done_label="Mark submitted"):
     from xml.sax.saxutils import escape, quoteattr
 
@@ -413,7 +415,7 @@ def send(alert: dict, cfg: dict, now: datetime, sender=None):
     return rec
 
 
-# ---------------- routines ----------------
+# --- Routines ---
 def routine_text(kind: str, snap: dict, now: datetime, llm=None) -> tuple[str, str]:
     """Returns (title, body). Plain facts from the snapshot; the local model only rewrites them if available."""
     if kind == "market":
@@ -511,7 +513,7 @@ def push(alert: dict, cfg: dict | None = None, now: datetime | None = None, quie
         return rec
 
 
-# ---------------- the tick ----------------
+# --- The tick ---
 def tick(cfg, snap_fn, now=None, llm=None, sender=None, refresh_fn=None):
     with STATE_LOCK:
         return _tick(cfg, snap_fn, now, llm, sender, refresh_fn)
@@ -550,7 +552,7 @@ def make_llm(cfg):
     return client(cfg, timeout=60)
 
 
-# ---- Alerts you set yourself, usually by asking Hermes in chat ("tell me if NVDA drops 5%", "remind me Friday at 6").
+# --- Alerts you set in chat ---
 FILE = "user_alerts.json"
 
 
@@ -703,7 +705,7 @@ def check(now: datetime | None = None, quotes_fn=None, cfg=None) -> list[dict]:
     return [i for i in items if i["id"] in fired]
 
 
-# ---- One-click links (from notifications) that mark a task submitted/done.
+# --- One-click links in notifications ---
 KEY_FILE = SECRETS / "link_key"
 
 
@@ -768,7 +770,7 @@ def verify(token: str) -> dict | None:
     return body if body.get("x", 0) >= time.time() else None
 
 
-# ---- Alerts card: recent alerts, mutes, reminder times and quiet hours, a test alert, and running a routine now.
+# --- Routes ---
 router = APIRouter()
 
 

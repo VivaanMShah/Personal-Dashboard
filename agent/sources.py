@@ -1,4 +1,12 @@
-"""Data sources, one file per service. Each fetch returns a list of dicts; refresh.py runs them in parallel."""
+"""Where the dashboard's data comes from. Each fetch returns a list of dicts; refresh.py runs them in parallel.
+
+fetch_market   quotes from Yahoo Finance (no key)
+fetch_news     headlines from RSS feeds
+fetch_carmen   Carmen (Canvas) assignments
+fetch_notion   tasks from your Notion database; create(), update() and set_status() edit them
+calendar       Google Calendar events (read-only)
+gmail          unread Gmail (read-only)
+"""
 
 import html
 import logging
@@ -16,10 +24,7 @@ import yfinance as yf
 
 from .config import SECRETS, resolve
 
-# ---- Data sources, one file per service. Each fetch returns a list of dicts; refresh.py runs them in parallel.
-
-
-# ---- Quotes from Yahoo Finance via yfinance (no API key).
+# --- Yahoo Finance quotes ---
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 # yfinance keeps global state during a download; two at once can swap results. Everyone downloads through this.
@@ -69,7 +74,7 @@ def fetch_market(symbols):
     return out
 
 
-# ---- Headlines from RSS: title, short summary and thumbnail for the page.
+# --- News (RSS) ---
 UA = {"User-Agent": "Mozilla/5.0 (personal dashboard)"}
 
 
@@ -163,7 +168,7 @@ def fetch_news(feeds, per_feed=6):
     return out, errors
 
 
-# ---- Carmen (Canvas) assignments: API token if set, else the calendar .ics feed.
+# --- Carmen (Canvas) ---
 # Guess what kind of work an item is from its title (the .ics feed has no type).
 KINDS = [
     ("exam", r"\b(exam|midterm|final)\b"),
@@ -267,7 +272,7 @@ def _ics(c):
     return sorted(out, key=lambda x: x["due"])
 
 
-# ---- Tasks from one Notion database: read open ones, add new ones, mark them done.
+# --- Notion ---
 API = "https://api.notion.com/v1"
 _meta_cache = {"at": 0, "val": None}
 
@@ -457,7 +462,7 @@ def update(cfg, page_id, title=None, due=..., status=None, priority=..., task_ty
     return True
 
 
-# ---- Google Calendar events + Gmail unread (read-only).
+# --- Google Calendar and Gmail ---
 SCOPES = [
     "https://www.googleapis.com/auth/calendar.readonly",
     "https://www.googleapis.com/auth/gmail.readonly",

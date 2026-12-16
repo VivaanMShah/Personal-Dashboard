@@ -1,4 +1,4 @@
-"""The invest background loop (started by background.py): one thread, a check every minute.
+"""The invest background loop (started by loops.py): one thread, a check every minute.
 
     every minute     alerts you set (reminders, price levels), earnings/FOMC alerts, scheduled Hermes jobs
     every 5 min      trade ideas: entries, stops, targets, review dates

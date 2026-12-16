@@ -20,7 +20,6 @@ from pydantic import BaseModel
 
 from .config import DATA, load
 
-# ---- History layer: what the dashboard saw, kept over time in data/history.db (SQLite), so it can remember you.
 DB = DATA / "history.db"
 _lock = threading.RLock()
 _conn = None
@@ -128,7 +127,7 @@ def _mark(path, mtime):
     db().execute("INSERT OR REPLACE INTO seen(path, mtime) VALUES (?,?)", (str(path), mtime))
 
 
-# ---------------- capture ----------------
+# --- Capture ---
 def capture(snap: dict | None = None, holdings: dict | None = None, now: datetime | None = None) -> dict:
     """Copy what's new into history. Cheap: unchanged files are skipped, repeats are ignored by key."""
     now = now or datetime.now()
@@ -305,7 +304,7 @@ def prune(now=None):
         db().execute("DELETE FROM items WHERE ts < ? AND kind IN ('headline', 'task')", (cut,))
 
 
-# ---------------- reading ----------------
+# --- Reading ---
 STOP = set(
     "a an and are as at be but by can did do does for from had has have how i in is it its me my of on or our so than that the "
     "their them then there these this to was we were what when where which who why will with you your about any said say".split()
@@ -424,7 +423,7 @@ def stats() -> dict:
     }
 
 
-# ---- Second brain: "what did X say about Y?" answered from everything the dashboard has kept (history.py).
+# --- Second brain ---
 LABEL = {
     "headline": "News",
     "email": "Email",
@@ -482,7 +481,7 @@ def ask(q: str, cfg: dict | None = None) -> dict:
     return {"answer": text.strip(), "sources": hits, "by": by}
 
 
-# ---- History + second brain: search everything the dashboard has seen, the portfolio equity curve, daily trends, on-this-day.
+# --- Routes ---
 router = APIRouter()
 
 

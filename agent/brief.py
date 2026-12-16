@@ -1,4 +1,4 @@
-"""The Today brief: a ~150-word digest written by your local model (see llm/jobs.py).
+"""The Today brief: a ~150-word digest written by your local model (llm.small).
 
 Cheap by design:
 - Python collects everything; the model only sees a ~1.5k token digest of titles (digest()).

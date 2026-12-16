@@ -1,6 +1,6 @@
 "use client";
 // Research desk on the Markets tab: news about your stocks, coming events, unusual moves, SEC filings,
-// the portfolio check and paper trade ideas (research lives in Studio.jsx). Data: /api/invest/* (agent/routes/invest.py).
+// the portfolio check and paper trade ideas (research lives in Studio.jsx). Data: /api/invest/* (agent/invest/api.py).
 import { useEffect, useState } from "react";
 import { api } from "../shared/api";
 import { ago } from "../shared/api";

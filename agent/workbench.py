@@ -1,4 +1,6 @@
-"""Journal (/api/journal), self-edit proposals (/api/selfedit, /preview/<id>/) and focus sessions (/api/focus)."""
+"""Routes for the newer tools: the investing journal, self-edit proposals, focus sessions, the options thesis,
+the signal lab and the research studio.
+"""
 
 import mimetypes
 from datetime import datetime, timedelta
@@ -12,7 +14,7 @@ from . import history, journal, selfedit
 router = APIRouter()
 
 
-# ---------------- investing journal ----------------
+# --- Investing journal ---
 class EntryIn(BaseModel):
     symbol: str
     thesis: str
@@ -47,7 +49,7 @@ def journal_check():
     return {"new": journal.check()}
 
 
-# ---------------- self-edit ----------------
+# --- Self-edit ---
 class ProposeIn(BaseModel):
     request: str
 
@@ -97,7 +99,7 @@ def preview(pid: str, path: str = ""):
     return FileResponse(f, media_type=mimetypes.guess_type(f.name)[0] or "application/octet-stream")
 
 
-# ---------------- focus sessions ----------------
+# --- Focus sessions ---
 class FocusIn(BaseModel):
     title: str
     minutes: float
@@ -165,7 +167,7 @@ def focus_today():
     }
 
 
-# ---------------- options thesis + signal lab ----------------
+# --- Options thesis + signal lab ---
 @router.get("/api/options/expiries")
 def option_expiries(symbol: str):
     from .invest import signals
@@ -235,7 +237,7 @@ def signals_delete(name: str):
     return {"ok": signals.delete(name)}
 
 
-# ---------------- research studio ----------------
+# --- Research studio ---
 @router.get("/api/research/context")
 def research_context(q: str):
     from . import research

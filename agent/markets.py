@@ -1,7 +1,10 @@
-"""Named ticker lists ("Indices & macro", "Watchlist", anything you add).
+"""Your ticker lists and your Robinhood holdings.
 
-Used by the Markets card and the Heatmap tab. Stored in data/market_lists.json, served at /api/market/lists.
-The first list is the market overview; the rest count as watchlists (±move alerts).
+Lists ("Indices & macro", "Watchlist", anything you add) live in data/market_lists.json and feed the Markets card
+and the heatmap. The first list is the market overview; the rest count as watchlists for move alerts.
+
+Holdings are read from data/holdings.json (synced from Robinhood by Claude, read-only) and priced live with
+yfinance. Nothing here trades.
 """
 
 import json
@@ -15,7 +18,7 @@ from pydantic import BaseModel
 from . import refresh, sources
 from .config import DATA, load
 
-# ---- Named ticker lists ("Indices & macro", "Watchlist", anything you add).
+# --- Ticker lists ---
 LISTS_FILE = DATA / "market_lists.json"
 SYMBOL = re.compile(r"^[A-Z0-9^.=\-]{1,15}$")
 MAX_LISTS, MAX_SYMBOLS, MAX_NAME = 12, 50, 40
@@ -110,7 +113,7 @@ def build_lists(lists, quotes) -> dict:
     return {"market_lists": out, "market": out[0]["quotes"] if out else [], "watchlist": watch}
 
 
-# ---- Your brokerage positions (data/holdings.json, synced from Robinhood by Claude) priced live with yfinance.
+# --- Holdings ---
 HOLDINGS_FILE = DATA / "holdings.json"
 _cache = {"at": 0, "key": None, "quotes": {}}
 _holdings_lock = threading.Lock()
@@ -215,7 +218,7 @@ def build_holdings(fetch=None) -> dict:
     return {**out, "positions": rows, "totals": totals, "asof": asof, "error": err}
 
 
-# ---- Markets tab: your ticker lists (Markets card + Heatmap), a quote check before adding one, and Robinhood holdings.
+# --- Routes ---
 router = APIRouter()
 
 

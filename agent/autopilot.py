@@ -32,7 +32,6 @@ from pydantic import BaseModel
 
 from .config import DATA, ROOT, load
 
-# ---- Autopilot: the dashboard notices what changed, decides what matters, and acts on it. No clock schedules.
 FILE = DATA / "autopilot.json"
 _lock = threading.RLock()
 _wake = threading.Event()
@@ -65,7 +64,7 @@ BIG = 0.8  # one event this big is enough
 AWAY_H = 4  # idle this long, then active again = "you're back"
 
 
-# ---------------- state ----------------
+# --- State ---
 def _blank():
     return {
         "seen": {},
@@ -120,7 +119,7 @@ def poke():
     _wake.set()
 
 
-# ---------------- helpers ----------------
+# --- Helpers ---
 def _parse_dt(v):
     from .alerts import parse_dt
 
@@ -243,7 +242,7 @@ def about(title: str, sym: str, name: str | None) -> bool:
 
 
 def _leads() -> list[dict]:
-    """Market-wide screen leads (invest/discover.py, cached 3h); [] when Yahoo is unreachable."""
+    """Market-wide screen leads (invest.market.candidates, cached 3h); [] when Yahoo is unreachable."""
     try:
         from .invest import market
 
@@ -261,7 +260,7 @@ def _held() -> dict:
         return {}
 
 
-# ---------------- sense ----------------
+# --- Sense ---
 def _ev(kind, key, title, detail="", salience=0.3, **kw):
     return {
         "kind": kind,
@@ -497,7 +496,7 @@ def presence(now: datetime, st: dict, idle: float | None) -> list[dict]:
     return ev
 
 
-# ---------------- think ----------------
+# --- Think ---
 def should_think(pending: list) -> bool:
     return bool(pending) and (
         sum(e["salience"] for e in pending) >= THINK_AT
@@ -831,7 +830,7 @@ def parse_actions(text: str) -> list[dict]:
         return []
 
 
-# ---------------- act ----------------
+# --- Act ---
 def _used(st, kind) -> int:
     return st["used"].get(date.today().isoformat(), {}).get(kind, 0)
 
@@ -989,7 +988,7 @@ def _label(a: dict) -> str:
     return t.replace("_", " ").title()
 
 
-# ---------------- one round ----------------
+# --- One round ---
 def step(snap=None, now=None, cfg=None, idle=None, extra=None, use_model=True) -> dict:
     """Sense -> maybe think -> act. Returns {"events", "acted"}. Safe to call any time; the loop calls it on every wake."""
     cfg = cfg or load()
@@ -1063,7 +1062,7 @@ def loop():
             STATUS["last_error"] = str(e)[:300]
 
 
-# ---------------- page + controls ----------------
+# --- Page + controls ---
 def seen(now=None):
     """The page was opened: counts as presence, and a visit after a long gap triggers the catch-up."""
     now = now or datetime.now()
@@ -1166,7 +1165,7 @@ def pace(area: str, base: float) -> float:
     return base
 
 
-# ---- Autopilot (agent/autopilot.py): its feed, Today layout, and controls.
+# --- Routes ---
 router = APIRouter()
 
 

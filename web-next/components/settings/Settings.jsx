@@ -1,5 +1,5 @@
 "use client";
-// Settings page (#settings): connect your accounts and change what the dashboard does. Fields come from agent/settings.py.
+// Settings page (#settings): connect your accounts and change what the dashboard does. Fields come from agent/config.py.
 // Saved secrets are never sent to the page, so a secret box is always empty and only says whether one is set.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../shared/api";

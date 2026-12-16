@@ -1,7 +1,7 @@
 "use client";
 // The Chat tab: a searchable chat list (grouped by date) and a centred conversation with one composer at the bottom.
 // Modes: Chat, Research, Think (Hermes) and Code (OpenCode in the chat's folder). The model's speed/GPU stats live in a pill.
-// Messages go to /api/agent/chat (agent/agents/, streamed); chats are stored via chats.js. Each chat remembers its Code folder (`cwd`)
+// Messages go to /api/agent/chat (agent/hermes/, streamed); chats are saved through /api/chats. Each chat remembers its Code folder (`cwd`)
 // and its Hermes session (`agent_session`). The list also shows Hermes sessions not opened here yet (/api/agent/hermes), so it
 // matches `hermes sessions list`; ones started elsewhere (CLI, Discord) are read-only copies (`from_session`) that continue in a new session.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";

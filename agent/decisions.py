@@ -26,7 +26,6 @@ from pydantic import BaseModel
 from .config import DATA
 from .tasks import _is_bot
 
-# ---- Decision inbox: the few things that need your call, as a queue. One tap and the dashboard does it.
 DIR = DATA / "decisions"
 _lock = threading.RLock()
 TTL_DAYS = {"selfedit": 7, "journal": 14}
@@ -132,7 +131,7 @@ def _notify(d, cfg, now):
     )
 
 
-# ---------------- deciding ----------------
+# --- Deciding ---
 def decide(did: str, option: str, now: datetime | None = None) -> dict:
     """Run the chosen option's action and close the decision. Raises KeyError / ValueError on a bad choice."""
     now = now or datetime.now()
@@ -213,7 +212,7 @@ ACTIONS = {
 }
 
 
-# ---------------- collecting ----------------
+# --- Collecting ---
 def collect(now: datetime | None = None, snap: dict | None = None, cfg: dict | None = None) -> list[dict]:
     """Look for new decisions and expire stale ones. Returns the new ones."""
     now = now or datetime.now()
@@ -389,7 +388,7 @@ def _expire(now, snap):
             save(d)
 
 
-# ---- Decision inbox: list and decide (/api/decisions), plus the one-tap pages that Discord/phone links open (/a/decide).
+# --- Routes ---
 router = APIRouter()
 
 

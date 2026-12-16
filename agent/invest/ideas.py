@@ -15,7 +15,7 @@ import pandas as pd
 
 from . import market
 
-# ---- Trade-idea tracker with a paper scorecard. Ideas are research to judge, never orders: nothing here trades.
+# --- Trade ideas ---
 IDEAS = "trade_ideas.json"
 STATUSES = ("watching", "open", "stopped", "target", "closed", "expired")
 CLOSED = ("stopped", "target", "closed", "expired")
@@ -216,7 +216,7 @@ def scorecard(ideas: list[dict] | None = None) -> dict:
     }
 
 
-# ---- Portfolio risk checks on your synced holdings (data/holdings.json).
+# --- Portfolio risk ---
 RISK = "risk.json"
 FUNDS = {"ETFs", "ETF", "Fund", "Funds"}  # heatmap sector names for index funds
 LIMITS = {"position": 25, "top3": 70, "sector": 40, "corr": 0.8, "drawdown": 15, "day": -3}

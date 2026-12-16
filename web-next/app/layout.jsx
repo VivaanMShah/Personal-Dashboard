@@ -6,7 +6,7 @@ export const metadata = {
   description: "Vivaan's dashboard and PC agent",
   manifest: "manifest.webmanifest", // relative: works under a proxy prefix
   icons: { icon: "icon.svg", apple: "apple-touch-icon.png" },
-  // Add to Home Screen on iPhone: opens full screen with the "Dash" name (needs the safe-area padding in brutal.css)
+  // Add to Home Screen on iPhone: opens full screen with the "Dash" name (needs the safe-area padding in theme.css)
   appleWebApp: { capable: true, title: "Dash", statusBarStyle: "black-translucent" },
   other: { "apple-mobile-web-app-capable": "yes" }, // older iOS only reads the apple- name
 };

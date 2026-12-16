@@ -1,4 +1,8 @@
-"""Paths (ROOT, DATA, SECRETS) and config.toml: load() reads it fresh each call, set_values() edits lines in place."""
+"""Paths and config.toml.
+
+load() reads config.toml fresh every time, so edits apply without a restart, and set_values() changes single lines
+in place so your comments survive. The Settings page's fields, their checks and its routes live here too.
+"""
 
 import json
 import os
@@ -12,7 +16,7 @@ from pydantic import BaseModel
 
 from . import loops
 
-# ---- Paths (ROOT, DATA, SECRETS) and config.toml: load() reads it fresh each call, set_values() edits lines in place.
+# --- Paths and config.toml ---
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 SECRETS = ROOT / "secrets"
@@ -101,7 +105,7 @@ def set_value(section: str, key: str, value) -> None:
     set_values([(section, key, value)])
 
 
-# ---- What the Settings page can change in config.toml: the list of fields, checking a value, and testing a connection.
+# --- Settings page fields ---
 # (group id, title, blurb, [(section, key, label, kind, hint)])
 # kinds: secret, text, url, number:min:max, bool, list, choice:a|b|c
 GROUPS = [
@@ -331,7 +335,7 @@ def test(what: str, cfg: dict) -> dict:
         return {"ok": False, "message": f"Didn't work ({type(e).__name__}). Is it filled in?"}
 
 
-# ---- The Settings page: change config.toml (fields in agent/settings.py), test a connection, sign in to Google.
+# --- Routes ---
 router = APIRouter()
 
 

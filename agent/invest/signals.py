@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 
 from . import market
 
-# ---- Personal signal lab: write a rule, backtest it on your own tickers, then let it run live and see if it holds up.
+# --- Signal lab ---
 FILE = "signals.json"
 OPS = ("<", ">", "<=", ">=", "crosses_above", "crosses_below")
 INDICATORS = (
@@ -76,7 +76,7 @@ def validate(rule: dict) -> dict:
     return {"name": name, "when": out, "hold": hold, "symbols": syms}
 
 
-# ---------------- indicators ----------------
+# --- Indicators ---
 def frame(df):
     """Add indicator columns to an OHLCV DataFrame (yfinance history)."""
     c = df["Close"]
@@ -205,7 +205,7 @@ def default_symbols() -> list[str]:
     return [s for s in held if s != BENCH][:15] or ["NVDA", "AAPL", "MSFT"]
 
 
-# ---------------- saved + live ----------------
+# --- Saved + live ---
 def _load():
     d = market.read(FILE, {})
     d.setdefault("rules", [])
@@ -312,7 +312,7 @@ def live_stats(r: dict) -> dict:
     }
 
 
-# ---- Options thesis card: "I think NVDA goes to 160 by March" -> what the options market prices for that.
+# --- Options thesis ---
 _cache: dict = {}
 TTL = 600
 
