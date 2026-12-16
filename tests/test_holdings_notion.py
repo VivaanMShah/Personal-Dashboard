@@ -2,15 +2,15 @@ import json
 
 import pytest
 
-from agent import holdings
-from agent.sources import notion
+from agent import markets
+from agent import sources
 
 
 @pytest.fixture
 def hfile(tmp_path, monkeypatch):
     f = tmp_path / "holdings.json"
-    monkeypatch.setattr(holdings, "FILE", f)
-    holdings._cache.update(at=0, key=None, quotes={})
+    monkeypatch.setattr(markets, "HOLDINGS_FILE", f)
+    markets._cache.update(at=0, key=None, quotes={})
     return f
 
 
@@ -25,7 +25,7 @@ def test_holdings_math(hfile):
         {"symbol": "BBB", "shares": 1, "avg_cost": None},
         {"symbol": "ZZZ", "shares": 3, "avg_cost": 1},
     ]}))
-    b = holdings.build(fake_fetch)
+    b = markets.build_holdings(fake_fetch)
     rows = {r["symbol"]: r for r in b["positions"]}
     assert rows["AAA"]["value"] == 220 and rows["AAA"]["total_pl"] == 20 and rows["AAA"]["total_pct"] == 10
     assert rows["AAA"]["day_pl"] == 20  # 220 now, 200 yesterday
@@ -37,13 +37,13 @@ def test_holdings_math(hfile):
 
 
 def test_holdings_validate_and_save(hfile):
-    d = holdings.save_positions([{"symbol": "aapl", "shares": "2", "avg_cost": ""}, {"symbol": "AAPL", "shares": 1},
+    d = markets.save_positions([{"symbol": "aapl", "shares": "2", "avg_cost": ""}, {"symbol": "AAPL", "shares": 1},
                                  {"symbol": "X", "shares": 0}, {"symbol": "", "shares": 1}, "junk"])
     assert d["positions"] == [{"symbol": "AAPL", "shares": 2.0, "avg_cost": None}]
 
 
 def test_holdings_empty(hfile):
-    assert holdings.build(fake_fetch)["positions"] == []
+    assert markets.build_holdings(fake_fetch)["positions"] == []
 
 
 CFG = {"notion": {"token": "t", "database_id": "db", "title_prop": "Task Name", "date_prop": "Due Date", "status_prop": "Status",
@@ -63,10 +63,10 @@ class Resp:
 
 
 def test_notion_create_builds_properties(monkeypatch):
-    monkeypatch.setattr(notion, "meta", lambda cfg: META)
+    monkeypatch.setattr(sources, "meta", lambda cfg: META)
     sent = {}
-    monkeypatch.setattr(notion.requests, "post", lambda url, headers, json, timeout: sent.update(url=url, body=json) or Resp({"id": "p1", "url": "u"}))
-    out = notion.create(CFG, "  Study  ", "2026-12-04T15:00", "High", "Nope")
+    monkeypatch.setattr(sources.requests, "post", lambda url, headers, json, timeout: sent.update(url=url, body=json) or Resp({"id": "p1", "url": "u"}))
+    out = sources.create(CFG, "  Study  ", "2026-12-04T15:00", "High", "Nope")
     p = sent["body"]["properties"]
     assert out == {"id": "p1", "url": "u"} and sent["url"].endswith("/pages")
     assert p["Task Name"]["title"][0]["text"]["content"] == "Study"
@@ -76,35 +76,35 @@ def test_notion_create_builds_properties(monkeypatch):
 
 
 def test_notion_done_status_and_set(monkeypatch):
-    monkeypatch.setattr(notion, "meta", lambda cfg: META)
-    assert notion.done_status(CFG) == "Done"  # "Complete" isn't a real option here
+    monkeypatch.setattr(sources, "meta", lambda cfg: META)
+    assert sources.done_status(CFG) == "Done"  # "Complete" isn't a real option here
     sent = {}
-    monkeypatch.setattr(notion.requests, "patch", lambda url, headers, json, timeout: sent.update(url=url, body=json) or Resp({}))
-    notion.set_status(CFG, "abc", "Done")
+    monkeypatch.setattr(sources.requests, "patch", lambda url, headers, json, timeout: sent.update(url=url, body=json) or Resp({}))
+    sources.set_status(CFG, "abc", "Done")
     assert sent["body"] == {"properties": {"Status": {"status": {"name": "Done"}}}}
     with pytest.raises(RuntimeError):
-        notion.set_status(CFG, "abc", "Bogus")
+        sources.set_status(CFG, "abc", "Bogus")
 
 
 def test_notion_date_only():
-    assert notion._date("2026-12-04") == {"start": "2026-12-04"}
-    assert notion._date(None) is None
+    assert sources._date("2026-12-04") == {"start": "2026-12-04"}
+    assert sources._date(None) is None
 
 
 def test_notion_update_only_sends_changes(monkeypatch):
-    monkeypatch.setattr(notion, "meta", lambda cfg: META)
+    monkeypatch.setattr(sources, "meta", lambda cfg: META)
     sent = {}
-    monkeypatch.setattr(notion.requests, "patch", lambda url, headers, json, timeout: sent.update(url=url, body=json) or Resp({}))
-    notion.update(CFG, "pg", due="2026-12-09")
+    monkeypatch.setattr(sources.requests, "patch", lambda url, headers, json, timeout: sent.update(url=url, body=json) or Resp({}))
+    sources.update(CFG, "pg", due="2026-12-09")
     assert sent["body"] == {"properties": {"Due Date": {"date": {"start": "2026-12-09"}}}}
-    notion.update(CFG, "pg", title="New", priority=None, task_type="OSU", status="Done")
+    sources.update(CFG, "pg", title="New", priority=None, task_type="OSU", status="Done")
     p = sent["body"]["properties"]
     assert p["Task Name"]["title"][0]["text"]["content"] == "New" and p["Priority"] == {"select": None}
     assert p["Task Type"] == {"select": {"name": "OSU"}} and p["Status"] == {"status": {"name": "Done"}} and "Due Date" not in p
-    notion.update(CFG, "pg", due=None)
+    sources.update(CFG, "pg", due=None)
     assert sent["body"]["properties"]["Due Date"] == {"date": None}
     with pytest.raises(RuntimeError):
-        notion.update(CFG, "pg", priority="Urgent")
+        sources.update(CFG, "pg", priority="Urgent")
     with pytest.raises(RuntimeError):
-        notion.update(CFG, "pg", title="  ")
-    assert notion.update(CFG, "pg") is False
+        sources.update(CFG, "pg", title="  ")
+    assert sources.update(CFG, "pg") is False

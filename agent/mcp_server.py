@@ -320,21 +320,21 @@ def get_journal(args):
     },
 )
 def add_alert(args):
-    from .alerts import custom
+    from . import alerts
 
     note = args.get("note", "")
     try:
         if args.get("above") is not None:
-            a = custom.add_price(args["symbol"], "above", args["above"], note)
+            a = alerts.add_price(args["symbol"], "above", args["above"], note)
         elif args.get("below") is not None:
-            a = custom.add_price(args["symbol"], "below", args["below"], note)
+            a = alerts.add_price(args["symbol"], "below", args["below"], note)
         elif args.get("move_pct") is not None:
-            a = custom.add_move(args["symbol"], args["move_pct"], args.get("direction") or "either", note)
+            a = alerts.add_move(args["symbol"], args["move_pct"], args.get("direction") or "either", note)
         else:
             return "say above, below or move_pct"
     except ValueError as e:
         return f"couldn't do that: {e}"
-    return f"alert #{a['id']} set: {custom.describe(a)} (fires once, on his phone and PC)"
+    return f"alert #{a['id']} set: {alerts.describe(a)} (fires once, on his phone and PC)"
 
 
 @tool(
@@ -347,29 +347,29 @@ def add_alert(args):
     },
 )
 def add_reminder(args):
-    from .alerts import custom
+    from . import alerts
 
     try:
-        a = custom.add_reminder(args["title"], args["at"], args.get("note", ""))
+        a = alerts.add_reminder(args["title"], args["at"], args.get("note", ""))
     except ValueError as e:
         return f"couldn't do that: {e}"
-    return f"reminder #{a['id']} set: {custom.describe(a)}"
+    return f"reminder #{a['id']} set: {alerts.describe(a)}"
 
 
 @tool("list_alerts", "Alerts and reminders Vivaan has set (and which already fired).")
 def list_alerts(args):
-    from .alerts import custom
+    from . import alerts
 
     return "\n".join(
-        f"#{a['id']} {custom.describe(a)}" + (f" (fired {a['fired']})" if a.get("fired") else "") for a in custom.all_alerts()
+        f"#{a['id']} {alerts.describe(a)}" + (f" (fired {a['fired']})" if a.get("fired") else "") for a in alerts.all_alerts()
     ) or "none set"
 
 
 @tool("delete_alert", "Delete one of Vivaan's alerts or reminders by id.", {"id": arg("alert id", type_="integer")})
 def delete_alert(args):
-    from .alerts import custom
+    from . import alerts
 
-    return "deleted" if custom.delete(int(args["id"])) else "no alert with that id"
+    return "deleted" if alerts.delete(int(args["id"])) else "no alert with that id"
 
 
 @tool(
@@ -429,10 +429,10 @@ def get_trade_ideas(args):
     {"limit": arg("how many (default 20, max 40)", optional=True, type_="number")},
 )
 def discover_stocks(args):
-    from .invest import discover
+    from .invest import market
 
-    rows = discover.candidates(min(40, int(args.get("limit") or 20)))
-    return f"As of {_date()} (prices from Yahoo screens):\n" + (discover.brief(rows) or "no results right now")
+    rows = market.candidates(min(40, int(args.get("limit") or 20)))
+    return f"As of {_date()} (prices from Yahoo screens):\n" + (market.brief(rows) or "no results right now")
 
 
 # Research desk data (written by invest/loop.py)
@@ -444,11 +444,11 @@ def discover_stocks(args):
     {"days": arg("how many days ahead (default 30)", optional=True, type_="integer")},
 )
 def get_events(args):
-    from .invest import events
+    from .invest import market
 
     return "\n".join(
         f"- {e['date']}: {e['title']}" + (" (he holds it)" if e.get("held") else "") + (f" · {e['detail']}" if e.get("detail") else "")
-        for e in events.upcoming(int(args.get("days") or 30))
+        for e in market.upcoming(int(args.get("days") or 30))
     ) or "nothing in that window"
 
 
@@ -458,9 +458,9 @@ def get_events(args):
     {"symbol": arg("only this ticker", optional=True)},
 )
 def get_filings(args):
-    from .invest import filings, store
+    from .invest import market
 
-    rows = store.read(filings.FILE, {}).get("items", [])
+    rows = market.read(market.FILINGS, {}).get("items", [])
     if args.get("symbol"):
         rows = [f for f in rows if f["symbol"] == str(args["symbol"]).upper()]
     return "\n".join(f"- {f['date']} {f['symbol']} {f['form']}: {f['summary']} {f['url']}" for f in rows[:25]) or (
@@ -470,18 +470,18 @@ def get_filings(args):
 
 @tool("get_screens", "Today's unusual moves in Vivaan's holdings and watchlist: volume spikes, 52-week highs/lows, gaps, RSI extremes.")
 def get_screens(args):
-    from .invest import screens, store
+    from .invest import market
 
-    d = store.read(screens.FILE, {})
+    d = market.read(market.SCREENS, {})
     rows = "\n".join(f"- {x['symbol']}{' (held)' if x['held'] else ''}: {x['text']}" for x in d.get("items", []))
     return f"(as of {d.get('asof')})\n" + (rows or "nothing unusual")
 
 
 @tool("get_risk", "Portfolio risk checks: concentration, sector exposure, correlated holdings, drawdown.")
 def get_risk(args):
-    from .invest import risk, store
+    from .invest import ideas, market
 
-    d = store.read(risk.FILE, {})
+    d = market.read(ideas.RISK, {})
     if not d:
         return "not checked yet"
     lines = [f"(as of {d.get('asof')}, holdings synced {d.get('synced_at')})"]

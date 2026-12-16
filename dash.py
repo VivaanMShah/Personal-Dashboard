@@ -46,7 +46,7 @@ def agent_power(argv):
 if __name__ == "__main__" and sys.argv[1:2] == ["agent"]:
     agent_power(sys.argv[2:])
 
-from agent import config, refresh, store  # noqa: E402
+from agent import config, refresh, tasks  # noqa: E402
 
 
 def _post(path, body=None):
@@ -157,12 +157,12 @@ def main():
             snap = refresh.run(force_brief=args.brief)
             print(f"refreshed {snap.get('updated')}; errors: {list(snap.get('errors', {})) or 'none'}")
     elif args.cmd == "add":
-        print("added", store.add_task(args.title, args.due, args.p))
+        print("added", tasks.add_task(args.title, args.due, args.p))
     elif args.cmd == "tasks":
-        for t in store.list_tasks():
+        for t in tasks.list_tasks():
             print(f"{t['id']:>3}  {t['title']}" + (f"  (due {t['due']})" if t["due"] else ""))
     elif args.cmd == "done":
-        store.set_done(args.id); print("done")
+        tasks.set_done(args.id); print("done")
     elif args.cmd == "brief":
         snap = refresh.read() or {}
         b = snap.get("brief") or {}
@@ -170,8 +170,8 @@ def main():
     elif args.cmd == "autostart":
         autostart(args.action)
     elif args.cmd == "auth":
-        from agent.sources import google_src
-        google_src.get_creds(config.load(), interactive=True); print("Google authorized")
+        from agent import sources
+        sources.get_creds(config.load(), interactive=True); print("Google authorized")
 
 
 if __name__ == "__main__":

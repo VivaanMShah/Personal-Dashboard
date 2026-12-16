@@ -139,7 +139,7 @@ def _arm(seconds):
 
 def stop(completed: bool = True, log: bool = True, now: datetime | None = None) -> dict | None:
     """Undo everything, send held alerts, log it. Returns the finished session (None if none was running)."""
-    from .alerts import routines
+    from . import alerts
     now = now or datetime.now()
     with _lock:
         s = state()
@@ -164,13 +164,13 @@ def stop(completed: bool = True, log: bool = True, now: datetime | None = None) 
         history.add("focus", s["started"], s["title"], f"{round(mins)} min{'' if completed else ' (stopped early)'}", ts=s["started"],
                     meta={"minutes": mins, "done": completed})
     try:
-        routines.toast("Focus done" if completed else "Focus stopped", f"{s['title']} · {round(mins)} min"
+        alerts.toast("Focus done" if completed else "Focus stopped", f"{s['title']} · {round(mins)} min"
                        + (f" · {len(s['held'])} alerts were held" if s.get("held") else ""))
     except Exception:
         pass
     for a in s.get("held", []):  # deliver what was held, oldest first
         try:
-            routines.send(a, routines_cfg(), now)
+            alerts.send(a, routines_cfg(), now)
         except Exception:
             pass
     return {**s, "done_minutes": mins}

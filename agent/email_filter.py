@@ -150,7 +150,7 @@ def judge(msgs, cfg, llm_fn=None) -> dict:
                            for m in todo)
         verdicts = {}
         try:
-            from .llm.text import json_list
+            from .llm import json_list
             raw = (llm_fn or _ask)(PROMPT.format(emails=body), cfg)
             for v in json_list(raw):
                 if isinstance(v, dict) and v.get("id") in {m["id"] for m in todo}:
@@ -170,5 +170,5 @@ def judge(msgs, cfg, llm_fn=None) -> dict:
 
 def _ask(prompt, cfg):
     """Your local model (see llm/jobs.py). If it's off, judge() keeps every email rather than guessing."""
-    from .llm import jobs
-    return jobs.small(prompt, cfg, system="Return only a valid JSON list.")[0]
+    from . import llm
+    return llm.small(prompt, cfg, system="Return only a valid JSON list.")[0]

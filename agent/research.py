@@ -66,12 +66,12 @@ def _yahoo_news(sym):
 def _local(sym):
     """What the dashboard already has about this symbol (no network)."""
     from . import breaking, history, journal
-    from .invest import events, filings, ideas, store
+    from .invest import market, ideas
     out = {}
     out["breaking"] = [{"title": i["title"], "why": i.get("why"), "url": i.get("link") or i.get("permalink"), "at": i.get("found")}
                        for i in breaking.get()["items"] if sym in (i.get("tickers") or [])][:8]
-    out["filings"] = [f for f in store.read(filings.FILE, {"items": []}).get("items", []) if f.get("symbol") == sym][:10]
-    out["events"] = [e for e in events.upcoming(120) if e.get("symbol") == sym or sym in (e.get("title") or "").split()][:6]
+    out["filings"] = [f for f in market.read(market.FILINGS, {"items": []}).get("items", []) if f.get("symbol") == sym][:10]
+    out["events"] = [e for e in market.upcoming(120) if e.get("symbol") == sym or sym in (e.get("title") or "").split()][:6]
     out["journal"] = next((e for e in journal.entries() if e["symbol"] == sym), None)
     out["ideas"] = [i for i in ideas.all_ideas() if i.get("symbol") == sym][:6]
     out["notes"] = [{"id": r["key"], "title": r["title"], "at": r["ts"]} for r in history.search(sym, ["note"], 6)]
@@ -81,16 +81,16 @@ def _local(sym):
 
 
 def _move(sym):
-    from .invest import options
+    from .invest import signals
     try:
-        r = options.thesis(sym, options._chain(sym, options.pick_expiry(options.expiries(sym), None))["spot"] * 1.05)
+        r = signals.thesis(sym, signals._chain(sym, signals.pick_expiry(signals.expiries(sym), None))["spot"] * 1.05)
         return {k: r[k] for k in ("expiry", "days", "expected_move", "expected_move_pct", "range", "iv_atm", "quote_at")}
     except Exception:
         return None
 
 
 def context(q: str) -> dict:
-    from .market_lists import clean_symbol
+    from .markets import clean_symbol
     q = (q or "").strip()
     try:
         sym = clean_symbol(q) if 1 <= len(q) <= 6 and q.replace(".", "").replace("-", "").isalpha() else None
@@ -190,17 +190,17 @@ def prompt(ctx: dict, today: date | None = None) -> str:
 def stream_brief(ctx: dict, cfg=None):
     """Yields ("text", delta) then ("done", label); ("error", msg) when the model is off."""
     from .config import load
-    from .llm import local
+    from . import llm
     cfg = cfg or load()
-    found = local.find(cfg)
+    found = llm.find(cfg)
     if not found:
         yield "error", "The local model is off. Start it in the Chat tab, or use Deep research (Hermes) once it's on."
         return
-    llm = local.client(cfg, timeout=180)
+    client = llm.client(cfg, timeout=180)
     msgs = [{"role": "system", "content": "You are a careful equity research assistant. Be concrete and dated. No hype."},
             {"role": "user", "content": prompt(ctx)}]
     try:
-        for kind, delta in llm.chat(msgs):
+        for kind, delta in client.chat(msgs):
             if kind == "text" and delta:
                 yield "text", delta
     except Exception as e:

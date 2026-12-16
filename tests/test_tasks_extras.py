@@ -6,9 +6,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agent import store  # noqa: E402
-from agent.sources import news  # noqa: E402
-from agent.sources.carmen import kind_of  # noqa: E402
+from agent import tasks  # noqa: E402
+from agent import sources  # noqa: E402
+from agent.sources import kind_of  # noqa: E402
 
 
 @pytest.mark.parametrize("title,kind", [
@@ -26,25 +26,25 @@ def test_kind_prefers_canvas_type():
 
 
 def test_dismiss_roundtrip(tmp_path, monkeypatch):
-    monkeypatch.setattr(store, "DB", tmp_path / "tasks.db")
+    monkeypatch.setattr(tasks, "DB", tmp_path / "tasks.db")
     t = {"source": "carmen", "title": "EWA 11", "due": "2026-12-11T22:00:00+00:00"}
-    k = store.task_key(t)
+    k = tasks.task_key(t)
     assert k == "carmen|EWA 11|2026-12-11T22:00"
-    store.dismiss(k, t["title"])
-    assert k in store.dismissed_keys() and store.dismissed_today() == 1
-    store.undismiss(k)
-    assert k not in store.dismissed_keys()
+    tasks.dismiss(k, t["title"])
+    assert k in tasks.dismissed_keys() and tasks.dismissed_today() == 1
+    tasks.undismiss(k)
+    assert k not in tasks.dismissed_keys()
 
 
 def test_news_summary_strips_html_and_trims():
     e = {"title": "Big story", "summary": "<p>Stocks &amp; bonds <b>rallied</b> today " + "word " * 80 + "</p>"}
-    s = news._summary(e)
+    s = sources._summary(e)
     assert s.startswith("Stocks & bonds rallied today") and s.endswith("…") and len(s) <= 241 and "<" not in s
 
 
 def test_news_summary_skips_title_echo_and_finds_image():
-    assert news._summary({"title": "Same headline here", "summary": "Same headline here"}) == ""
-    assert news._image({"media_thumbnail": [{"url": "https://x/img.jpg"}]}) == "https://x/img.jpg"
-    assert news._image({"links": [{"type": "image/jpeg", "href": "https://x/b.jpg"}]}) == "https://x/b.jpg"
-    assert news._image({}) is None
-    assert news._short("US Top News and Analysis", "https://www.cnbc.com/id/1/rss.html") == "CNBC"
+    assert sources._summary({"title": "Same headline here", "summary": "Same headline here"}) == ""
+    assert sources._image({"media_thumbnail": [{"url": "https://x/img.jpg"}]}) == "https://x/img.jpg"
+    assert sources._image({"links": [{"type": "image/jpeg", "href": "https://x/b.jpg"}]}) == "https://x/b.jpg"
+    assert sources._image({}) is None
+    assert sources._short("US Top News and Analysis", "https://www.cnbc.com/id/1/rss.html") == "CNBC"

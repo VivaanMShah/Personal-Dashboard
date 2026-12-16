@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from heatmap import data, indicators, sectors  # noqa: E402
+from agent import heatmap, indicators  # noqa: E402
 
 
 def frame(n=300, start=100.0, step=0.5, volume=1_000_000):
@@ -20,23 +20,23 @@ def frame(n=300, start=100.0, step=0.5, volume=1_000_000):
 @pytest.fixture(autouse=True)
 def offline(monkeypatch, tmp_path):
     lists = [{"name": "Idx", "symbols": ["^GSPC"]}, {"name": "Tech", "symbols": ["NVDA", "AMD"]}]
-    monkeypatch.setattr(data.market_lists, "get", lambda: lists)
-    monkeypatch.setattr(sectors, "FILE", tmp_path / "sectors.json")
-    monkeypatch.setattr(sectors, "fill_missing", lambda syms: None)
-    monkeypatch.setattr(sectors, "_lookup", lambda s: {"sector": "Technology", "name": s + " Inc"})
-    data._tiles.update(at=0, key=None, data=None)
-    data._hist.clear()
+    monkeypatch.setattr(heatmap.markets, "get", lambda: lists)
+    monkeypatch.setattr(heatmap, "FILE", tmp_path / "sectors.json")
+    monkeypatch.setattr(heatmap, "fill_missing", lambda syms: None)
+    monkeypatch.setattr(heatmap, "_lookup", lambda s: {"sector": "Technology", "name": s + " Inc"})
+    heatmap._tiles.update(at=0, key=None, data=None)
+    heatmap._hist.clear()
 
     def download(symbols, **kw):
         if isinstance(symbols, str):
             return frame()
         parts = {s: frame(25, volume=0 if s.startswith("^") else 2_000_000) for s in symbols}
         return pd.concat(parts, axis=1)
-    monkeypatch.setattr(data.yf, "download", download)
+    monkeypatch.setattr(heatmap.yf, "download", download)
 
 
 def test_tiles_have_changes_lists_and_weights():
-    d = data.tiles(force=True)
+    d = heatmap.tiles(force=True)
     by = {t["symbol"]: t for t in d["tiles"]}
     assert set(by) == {"^GSPC", "NVDA", "AMD"}
     assert by["NVDA"]["lists"] == ["Tech"] and by["^GSPC"]["sector"] == "Macro"
@@ -48,15 +48,15 @@ def test_tiles_have_changes_lists_and_weights():
 
 
 def test_tiles_cache_then_sectors_apply_late():
-    data.tiles(force=True)
-    sectors.ensure("NVDA")  # lookup lands after the tiles were cached
-    t = {x["symbol"]: x for x in data.tiles()["tiles"]}
+    heatmap.tiles(force=True)
+    heatmap.ensure("NVDA")  # lookup lands after the tiles were cached
+    t = {x["symbol"]: x for x in heatmap.tiles()["tiles"]}
     assert t["NVDA"]["sector"] == "Technology" and t["NVDA"]["name"] == "NVDA Inc"
 
 
 def test_history_every_indicator_serializes():
     every = list(indicators.INDICATOR_SPECS)
-    h = data.history("NVDA", every)
+    h = heatmap.history("NVDA", every)
     assert len(h["candles"]) == 300
     assert set(h["indicators"]) == set(every)
     for key, ind in h["indicators"].items():
@@ -69,5 +69,5 @@ def test_history_every_indicator_serializes():
 
 
 def test_history_ignores_unknown_indicators():
-    h = data.history("NVDA", ["sma20", "nope"])
+    h = heatmap.history("NVDA", ["sma20", "nope"])
     assert list(h["indicators"]) == ["sma20"]

@@ -12,13 +12,20 @@ Each decision is data/decisions/<id>.json. Only safe actions run: nothing is sen
 an alert (kind "decision") with one-tap links: /a/decide shows the decision and a confirm button (signed + expiring links,
 and link-preview bots can't trigger it).
 """
+
 import json
 import re
 import threading
 from datetime import datetime, timedelta
-
 from .config import DATA
+from html import escape
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
+from .tasks import _is_bot
 
+
+# ---- Decision inbox: the few things that need your call, as a queue. One tap and the dashboard does it.
 DIR = DATA / "decisions"
 _lock = threading.RLock()
 TTL_DAYS = {"selfedit": 7, "journal": 14}
@@ -78,16 +85,16 @@ def create(kind: str, key: str, title: str, why: str, options: list[dict], ctx: 
 
 
 def _notify(d, cfg, now):
-    from .alerts import links, routines
+    from . import alerts
     from .config import load
     cfg = cfg or load()
-    base = routines.public_url(cfg)
+    base = alerts.public_url(cfg)
     lines = [d["why"]]
     if base:
         for o in d["options"]:
-            lines.append(f"{o['label']}: <{base}/a/decide?t={links.sign({'d': d['id'], 'o': o['id']}, days=7)}>")
+            lines.append(f"{o['label']}: <{base}/a/decide?t={alerts.sign({'d': d['id'], 'o': o['id']}, days=7)}>")
         lines.append(f"All decisions: <{base}/#today>")
-    routines.push({"kind": "decision", "key": f"dec|{d['id']}", "title": f"Decide: {d['title']}", "message": d["why"][:300],
+    alerts.push({"kind": "decision", "key": f"dec|{d['id']}", "title": f"Decide: {d['title']}", "message": d["why"][:300],
                    "long": "\n".join(lines)}, cfg, now, quiet_ok=d["kind"] == "selfedit")
 
 
@@ -118,7 +125,7 @@ def _ack(d, o, now):
 
 
 def _draft(d, o, now):
-    from .agents import jobs
+    from .hermes import jobs
     note = jobs.submit("draft", email=d["ctx"].get("email"), notify=True)
     return f"Hermes is drafting a reply (note {note['id']}). It shows under the email when it's ready; you send it yourself."
 
@@ -131,17 +138,17 @@ def _idea_close(d, o, now):
 
 
 def _task(d, o, now):
-    from . import store
+    from . import tasks
     tid = int(d["ctx"]["task_id"])
     if o["id"] == "done":
-        store.set_done(tid, True)
+        tasks.set_done(tid, True)
         return "Marked done."
     if o["id"] == "tomorrow":
         due = (now + timedelta(days=1)).replace(hour=23, minute=59, second=0, microsecond=0)
-        store.set_due(tid, due.isoformat(timespec="minutes"))
+        tasks.set_due(tid, due.isoformat(timespec="minutes"))
         return f"Moved to {due:%a %b %d}, 11:59 PM."
     if o["id"] == "drop":
-        store.delete_task(tid)
+        tasks.delete_task(tid)
         return "Dropped."
     raise ValueError("unknown task option")
 
@@ -216,9 +223,9 @@ def _ideas(now, snap, cfg):
 
 
 def _tasks(now, snap, cfg):
-    from . import store
+    from . import tasks
     out = []
-    for t in store.list_tasks():
+    for t in tasks.list_tasks():
         if not t.get("due") or t.get("done"):
             continue
         try:
@@ -243,11 +250,92 @@ def _journal(now, snap, cfg):
 
 def _expire(now, snap):
     unread = {m.get("id") for m in snap.get("email", []) if m.get("unread")}
-    from . import store
-    open_tasks = {t["id"] for t in store.list_tasks()}
+    from . import tasks
+    open_tasks = {t["id"] for t in tasks.list_tasks()}
     for d in all_decisions("open", limit=500):
         gone = (d["kind"] == "email_reply" and d["ctx"].get("email", {}).get("id") not in unread) or \
                (d["kind"] == "task_stale" and d["ctx"].get("task_id") not in open_tasks)
         if gone or d.get("expires", "9") < now.isoformat():
             d.update(status="expired", decided=now.isoformat(timespec="seconds"), result="Handled elsewhere" if gone else "Expired")
             save(d)
+
+
+# ---- Decision inbox: list and decide (/api/decisions), plus the one-tap pages that Discord/phone links open (/a/decide).
+router = APIRouter()
+
+
+@router.get("/api/decisions")
+def list_(status: str = "open", limit: int = 30):
+    items = all_decisions(None if status == "all" else status, min(max(limit, 1), 200))
+    return {"decisions": items, "open": sum(1 for d in all_decisions("open", 500))}
+
+
+@router.post("/api/decisions/collect")
+def api_collect():
+    return {"new": collect()}
+
+
+class DecideIn(BaseModel):
+    option: str
+
+
+@router.post("/api/decisions/{did}")
+def api_decide(did: str, body: DecideIn):
+    try:
+        return decide(did, body.option)
+    except KeyError:
+        raise HTTPException(404, "no such decision")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Decision</title><style>
+body{{font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;background:#0e1014;color:#e9ebef;margin:0;display:grid;place-items:center;min-height:100vh}}
+.c{{background:#16191f;border:1px solid #2a2f38;border-radius:18px;padding:24px;max-width:440px;width:calc(100% - 32px)}}
+h1{{font-size:20px;margin:0 0 8px}} p{{color:#9aa1ad;white-space:pre-wrap;margin:0 0 18px}} .k{{font-size:12px;color:#697080;text-transform:uppercase;letter-spacing:.05em}}
+button,a.b{{display:block;width:100%;box-sizing:border-box;margin-top:10px;padding:13px;border-radius:12px;border:1px solid #2a2f38;background:#1d2128;color:#e9ebef;
+font:600 16px system-ui;text-align:center;text-decoration:none;cursor:pointer}} button.acc{{background:#f97316;border-color:#f97316;color:#0e1014}}
+.ok{{color:#4ade80}} .bad{{color:#f87171}}
+</style></head><body><div class="c">{body}</div></body></html>"""
+
+
+def _page(body, code=200):
+    return HTMLResponse(_PAGE.format(body=body), status_code=code)
+
+
+@router.get("/a/decide", include_in_schema=False)
+def decide_page(t: str = "", request: Request = None):
+    """Opened from a Discord/phone link: shows the decision and a confirm button (nothing happens on GET)."""
+    from . import alerts
+    if _is_bot(request):
+        return HTMLResponse("<p>Open this link in a browser.</p>")
+    p = alerts.verify(t or "")
+    if not p:
+        return _page('<h1>Link expired</h1><p>Open the dashboard to decide.</p><a class="b" href="../">Open dashboard</a>', 400)
+    try:
+        d = get(p["d"])
+    except Exception:
+        return _page("<h1>Not found</h1><p>This decision is gone.</p>", 404)
+    o = next((x for x in d["options"] if x["id"] == p["o"]), None)
+    if d["status"] != "open" or not o:
+        return _page(f'<div class="k">{escape(d["kind"])}</div><h1>{escape(d["title"])}</h1><p>Already {escape(d["status"])}: '
+                     f'{escape(str(d.get("result") or ""))}</p><a class="b" href="../">Open dashboard</a>')
+    return _page(f'<div class="k">Decision</div><h1>{escape(d["title"])}</h1><p>{escape(d["why"])}</p>'
+                 f'<form method="post"><input type="hidden" name="t" value="{escape(t)}"><button class="acc">{escape(o["label"])}</button></form>'
+                 f'<a class="b" href="../">Open dashboard instead</a>')
+
+
+@router.post("/a/decide", include_in_schema=False)
+def decide_post(t: str = Form("")):
+    from . import alerts
+    p = alerts.verify(t or "")
+    if not p:
+        return _page("<h1>Link expired</h1>", 400)
+    try:
+        d = decide(p["d"], p["o"])
+    except (KeyError, ValueError) as e:
+        return _page(f'<h1>Couldn\'t do that</h1><p class="bad">{escape(str(e))}</p>', 400)
+    cls = "ok" if d["status"] == "done" else "bad"
+    return _page(f'<div class="k">Decision</div><h1>{escape(d["title"])}</h1><p class="{cls}">{escape(str(d.get("result") or d["status"]))}</p>'
+                 f'<a class="b" href="../">Open dashboard</a>')

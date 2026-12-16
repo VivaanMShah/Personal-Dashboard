@@ -1,23 +1,23 @@
 """Research desk: ticker tagging, paper trade ideas, your alerts, risk, screens, Fed calendar, SEC filings,
 alert dedupe and the Hermes job scheduler. No network; data files go to a temp folder; nothing is really sent."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from agent.agents import jobs
-from agent.alerts import custom, routines
-from agent.invest import events, filings, ideas, risk, screens, store, tickers
+from agent.hermes import jobs
+from agent import alerts
+from agent.invest import market, ideas
 
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(store, "DATA", tmp_path)
-    monkeypatch.setattr(routines, "STATE", tmp_path / "alerts.json")
+    monkeypatch.setattr(market, "DATA", tmp_path)
+    monkeypatch.setattr(alerts, "STATE", tmp_path / "alerts.json")
     monkeypatch.setattr(jobs, "DIR", tmp_path / "notes")
     sent = []
-    monkeypatch.setattr(routines, "send", lambda alert, cfg, now, sender=None: sent.append(alert) or
+    monkeypatch.setattr(alerts, "send", lambda alert, cfg, now, sender=None: sent.append(alert) or
                         {"kind": alert["kind"], "key": alert["key"], "title": alert["title"], "message": alert["message"],
                          "at": now.isoformat()})
     return sent
@@ -31,13 +31,13 @@ NOON = datetime(2026, 12, 7, 12, 0)
 def test_tag_by_symbol_and_name():
     names = {"NVDA": ["nvidia"], "SOFI": ["sofi"], "AMD": [], "INTR": ["inter&co"]}.get
     uni = ["NVDA", "SOFI", "AMD", "INTR"]
-    assert tickers.tag("Nvidia beats estimates as SoFi slides", uni, names) == ["NVDA", "SOFI"]
-    assert tickers.tag("$AMD jumps; Inter&Co files", uni, names) == ["AMD", "INTR"]
-    assert tickers.tag("Ahmad's AMDOCS deal, internal memo", uni, names) == []  # no partial words
+    assert market.tag("Nvidia beats estimates as SoFi slides", uni, names) == ["NVDA", "SOFI"]
+    assert market.tag("$AMD jumps; Inter&Co files", uni, names) == ["AMD", "INTR"]
+    assert market.tag("Ahmad's AMDOCS deal, internal memo", uni, names) == []  # no partial words
 
 
 def test_stocks_keeps_plain_tickers():
-    assert tickers.stocks(["NVDA", "^GSPC", "BTC-USD", "ES=F", "NVDA", "BRK.B"]) == ["NVDA", "BRK.B"]
+    assert market.stocks(["NVDA", "^GSPC", "BTC-USD", "ES=F", "NVDA", "BRK.B"]) == ["NVDA", "BRK.B"]
 
 
 # ---- trade ideas ----
@@ -91,43 +91,43 @@ def test_custom_hits():
              {"id": 5, "kind": "reminder", "title": "Later", "at": "2026-12-07T13:00"},
              {"id": 6, "kind": "price", "symbol": "NVDA", "op": "above", "value": 1, "fired": "x"}]
     q = {"NVDA": {"price": 149, "change_pct": -6, "asof": "Dec 7"}, "SOFI": {"price": 20, "change_pct": -5.5, "asof": "Dec 7"}}
-    assert [i["id"] for i, _ in custom.hits(items, q, NOON)] == [1, 2, 4]
+    assert [i["id"] for i, _ in alerts.hits(items, q, NOON)] == [1, 2, 4]
 
 
 def test_custom_check_fires_once(isolated):
-    custom.add_move("NVDA", 5, "down", "check the news")
-    custom.add_reminder("Pay rent", "2026-12-07T09:00")
+    alerts.add_move("NVDA", 5, "down", "check the news")
+    alerts.add_reminder("Pay rent", "2026-12-07T09:00")
     q = lambda syms: {"NVDA": {"price": 100, "change_pct": -7, "asof": "Dec 7"}}
-    assert len(custom.check(NOON, q, CFG)) == 2
+    assert len(alerts.check(NOON, q, CFG)) == 2
     assert {a["kind"] for a in isolated} == {"custom"}
-    assert custom.check(NOON, q, CFG) == []
-    assert all(a["fired"] for a in custom.all_alerts())
+    assert alerts.check(NOON, q, CFG) == []
+    assert all(a["fired"] for a in alerts.all_alerts())
 
 
 def test_custom_validation():
     with pytest.raises(ValueError):
-        custom.add_price("NVDA", "sideways", 10)
+        alerts.add_price("NVDA", "sideways", 10)
     with pytest.raises(ValueError):
-        custom.add_move("NVDA", 80)
+        alerts.add_move("NVDA", 80)
     with pytest.raises(ValueError):
-        custom.add_reminder("x", "someday")
+        alerts.add_reminder("x", "someday")
 
 
 # ---- push ----
 def test_push_dedupes_and_holds_in_quiet_hours(isolated):
     a = {"kind": "custom", "key": "k1", "title": "t", "message": "m"}
-    assert routines.push(a, CFG, datetime(2026, 12, 7, 23, 45)) is None  # quiet: held, not marked sent
-    assert routines.push(a, CFG, NOON)["key"] == "k1"
-    assert routines.push(a, CFG, NOON) is None
-    assert routines.push({**a, "key": "k2"}, CFG, datetime(2026, 12, 7, 23, 45), quiet_ok=True)
+    assert alerts.push(a, CFG, datetime(2026, 12, 7, 23, 45)) is None  # quiet: held, not marked sent
+    assert alerts.push(a, CFG, NOON)["key"] == "k1"
+    assert alerts.push(a, CFG, NOON) is None
+    assert alerts.push({**a, "key": "k2"}, CFG, datetime(2026, 12, 7, 23, 45), quiet_ok=True)
     assert len(isolated) == 2
 
 
 def test_push_respects_mute(isolated):
-    st = routines.load_state()
+    st = alerts.load_state()
     st["muted"]["risk"] = True
-    routines.save_state(st, NOON)
-    assert routines.push({"kind": "risk", "key": "r", "title": "t", "message": "m"}, CFG, NOON) is None
+    alerts.save_state(st, NOON)
+    assert alerts.push({"kind": "risk", "key": "r", "title": "t", "message": "m"}, CFG, NOON) is None
     assert isolated == []
 
 
@@ -142,7 +142,7 @@ def test_risk_analyse():
     closes = pd.DataFrame({"NVDA": 100 * np.exp(base), "AMD": 50 * np.exp(base + rng.normal(0, 0.002, 120)),
                            "SPY": 500 * np.exp(rng.normal(0, 0.01, 120).cumsum()), "SOFI": 20 * np.exp(rng.normal(0, 0.03, 120).cumsum())}, index=idx)
     closes.iloc[-10:] *= 0.7  # a late slide -> drawdown
-    d = risk.analyse(pos, {"day_pct": -3.5}, closes, sector)
+    d = ideas.analyse(pos, {"day_pct": -3.5}, closes, sector)
     keys = {f["key"] for f in d["findings"]}
     assert "pos|NVDA" in keys and "sec|Technology" in keys and "dd" in keys and "day" in keys
     assert "pos|SPY" not in keys  # funds aren't concentration
@@ -163,10 +163,10 @@ def bars(n=260, last=None):
 
 def test_screen_signals():
     df = bars(last={"Open": 125, "High": 131, "Close": 130, "Volume": 3.5e6})
-    kinds = {s["kind"]: s for s in screens.signals("NVDA", df, held=True)}
+    kinds = {s["kind"]: s for s in market.signals("NVDA", df, held=True)}
     assert kinds["volume"]["strong"] and kinds["high"]["strong"] and kinds["gap_up"]["strong"]
     assert all(s["held"] for s in kinds.values())
-    assert screens.signals("X", bars(n=10)) == []
+    assert market.signals("X", bars(n=10)) == []
 
 
 # ---- events ----
@@ -177,16 +177,16 @@ FOMC = """<h4><a id="1">2026 FOMC Meetings</a></h4>
 
 
 def test_parse_fomc():
-    got = events.parse_fomc(FOMC)
+    got = market.parse_fomc(FOMC)
     assert [(e["date"], e["title"]) for e in got] == [("2026-12-09", "FOMC rate decision (with projections)"),
                                                      ("2027-01-27", "FOMC rate decision")]
 
 
 def test_upcoming_merges_macro():
-    store.write(events.FILE, {"items": [{"date": "2026-12-09", "title": "FOMC rate decision", "kind": "macro"},
+    market.write(market.EVENTS, {"items": [{"date": "2026-12-09", "title": "FOMC rate decision", "kind": "macro"},
                                         {"date": "2027-03-01", "title": "far", "kind": "macro"}]})
     cfg = {"invest": {"macro": [{"date": "2026-12-10", "title": "CPI"}]}}
-    got = events.upcoming(30, date(2026, 12, 6), cfg)
+    got = market.upcoming(30, date(2026, 12, 6), cfg)
     assert [e["title"] for e in got] == ["FOMC rate decision", "CPI"]
 
 
@@ -195,7 +195,7 @@ def test_filings_recent():
     sub = {"filings": {"recent": {"form": ["8-K", "4", "424B2", "10-Q"], "filingDate": ["2026-12-01", "2026-11-30", "2026-11-29", "2026-10-01"],
                                   "accessionNumber": ["0001-26-1", "0001-26-2", "0001-26-3", "0001-26-4"],
                                   "primaryDocument": ["a.htm", "xslF345X05/f4.xml", "b.htm", "q.htm"], "items": ["2.02,9.01", "", "", ""]}}}
-    got = filings.recent(sub, "NVDA", 1045810, date(2026, 11, 1))
+    got = market.recent(sub, "NVDA", 1045810, date(2026, 11, 1))
     assert [f["form"] for f in got] == ["8-K", "4"]
     assert got[0]["url"] == "https://www.sec.gov/Archives/edgar/data/1045810/0001261/a.htm"
     assert "9.01" not in got[0]["summary"] and got[0]["summary"]
@@ -207,14 +207,14 @@ def test_parse_form4():
     <nonDerivativeTable><nonDerivativeTransaction><transactionCoding><transactionCode>S</transactionCode></transactionCoding>
     <transactionAmounts><transactionShares><value>10000</value></transactionShares><transactionPricePerShare><value>150</value></transactionPricePerShare>
     </transactionAmounts></nonDerivativeTransaction></nonDerivativeTable></ownershipDocument>"""
-    text = filings.parse_form4(xml)
+    text = market.parse_form4(xml)
     assert text.startswith("Jane Doe (CFO)") and "10,000 sh" in text and "$150.00" in text and "$1.5M" in text
 
 
 # ---- jobs ----
 def test_schedule_runs_each_job_once(monkeypatch):
     monkeypatch.setattr(jobs, "_pick_symbol", lambda today: "NVDA")
-    monkeypatch.setattr(events, "upcoming", lambda days, today=None, cfg=None: [
+    monkeypatch.setattr(market, "upcoming", lambda days, today=None, cfg=None: [
         {"date": "2026-12-07", "kind": "earnings", "symbol": "SOFI", "held": True},
         {"date": "2026-12-05", "kind": "earnings", "symbol": "AMD", "held": True},
         {"date": "2026-12-07", "kind": "earnings", "symbol": "XYZ", "held": False}])

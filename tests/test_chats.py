@@ -1,7 +1,7 @@
 import pytest
 from fastapi import HTTPException
 
-from agent.routes import chats as chats_api
+from agent.hermes import chat as chats_api
 
 
 @pytest.fixture

@@ -31,18 +31,18 @@ def test_decisions_flow(tmp_path, monkeypatch):
 
 
 def test_signed_links_roundtrip():
-    from agent.alerts import links
-    t = links.sign({"d": "a", "o": "b"}, days=1)
-    assert links.verify(t)["d"] == "a"
-    assert links.verify(t[:-3] + "xyz") is None
-    assert links.verify(links.sign({"d": "a"}, days=-1)) is None
+    from agent import alerts
+    t = alerts.sign({"d": "a", "o": "b"}, days=1)
+    assert alerts.verify(t)["d"] == "a"
+    assert alerts.verify(t[:-3] + "xyz") is None
+    assert alerts.verify(alerts.sign({"d": "a"}, days=-1)) is None
 
 
 def test_journal_report_vs_bench(tmp_path, monkeypatch):
     from agent import journal
     store = {}
-    monkeypatch.setattr(journal.store, "read", lambda f, d: store.get(f, d))
-    monkeypatch.setattr(journal.store, "write", lambda f, v: store.__setitem__(f, v))
+    monkeypatch.setattr(journal.market, "read", lambda f, d: store.get(f, d))
+    monkeypatch.setattr(journal.market, "write", lambda f, v: store.__setitem__(f, v))
     monkeypatch.setattr(journal, "_prices", lambda s: {"NVDA": 100.0, "SPY": 500.0})
     monkeypatch.setattr(journal, "_close_decision", lambda s: None)
     journal.save_entry({"symbol": "NVDA", "thesis": "AI capex keeps growing", "conviction": 4})
@@ -56,30 +56,30 @@ def test_journal_report_vs_bench(tmp_path, monkeypatch):
 
 def test_journal_check_flags_broken(monkeypatch):
     from agent import journal
-    from agent.alerts import routines
+    from agent import alerts
     st = {"journal.json": {"entries": {"RKLB": {"symbol": "RKLB", "thesis": "Neutron launches on time", "status": "active",
                                                  "created": "2026-12-01T00:00:00", "checks": []}}, "skipped": []}}
-    monkeypatch.setattr(journal.store, "read", lambda f, d: st.get(f, d))
-    monkeypatch.setattr(journal.store, "write", lambda f, v: st.__setitem__(f, v))
-    monkeypatch.setattr(routines, "load_state", lambda: {"history": [
+    monkeypatch.setattr(journal.market, "read", lambda f, d: st.get(f, d))
+    monkeypatch.setattr(journal.market, "write", lambda f, v: st.__setitem__(f, v))
+    monkeypatch.setattr(alerts, "load_state", lambda: {"history": [
         {"kind": "stocks", "key": "k1", "at": "2026-12-05T10:00:00", "title": "RKLB delays Neutron to 2028", "message": ""},
         {"kind": "stocks", "key": "k2", "at": "2026-12-05T10:00:00", "title": "NVDA up 3%", "message": ""}]})
     pushed = []
-    monkeypatch.setattr(routines, "push", lambda a, *x, **k: pushed.append(a))
+    monkeypatch.setattr(alerts, "push", lambda a, *x, **k: pushed.append(a))
     new = journal.check(judge_fn=lambda e, ev, cfg: {"verdict": "broken", "why": "delay"})
     assert [n["symbol"] for n in new] == ["RKLB"] and pushed and "RKLB" in pushed[0]["title"]
     assert journal.check(judge_fn=lambda *a: 1 / 0) == []  # already checked
 
 
 def test_options_math():
-    from agent.invest import options as o
-    c = o.bs_price(100, 100, 0.5, 0.04, 0.4)
-    assert abs(o.implied_vol(c, 100, 100, 0.5, 0.04) - 0.4) < 1e-4
-    assert 0.3 < o.prob_above(100, 110, 0.5, 0.04, 0.4) < 0.45
-    assert o.pick_expiry(["2027-01-15", "2027-03-19"], "2027-02-01") == "2027-03-19"
+    from agent.invest import signals
+    c = signals.bs_price(100, 100, 0.5, 0.04, 0.4)
+    assert abs(signals.implied_vol(c, 100, 100, 0.5, 0.04) - 0.4) < 1e-4
+    assert 0.3 < signals.prob_above(100, 110, 0.5, 0.04, 0.4) < 0.45
+    assert signals.pick_expiry(["2027-01-15", "2027-03-19"], "2027-02-01") == "2027-03-19"
     calls = [{"strike": k, "bid": max(100 - k, 0) + 3, "ask": max(100 - k, 0) + 3.4, "lastPrice": 0} for k in (90, 100, 110, 120)]
     puts = [{"strike": k, "bid": max(k - 100, 0) + 3, "ask": max(k - 100, 0) + 3.4, "lastPrice": 0} for k in (90, 100, 110, 120)]
-    r = o.thesis("ABC", 120, chain={"expiry": "2027-03-19", "spot": 100.0, "calls": calls, "puts": puts, "at": "x"},
+    r = signals.thesis("ABC", 120, chain={"expiry": "2027-03-19", "spot": 100.0, "calls": calls, "puts": puts, "at": "x"},
                  today=datetime(2026, 12, 8).date())
     assert r["expected_move"] == 6.4 and r["contract"]["type"] == "call" and 0 <= r["prob_above"] <= 100
 
@@ -116,14 +116,14 @@ def test_selfedit_guards(tmp_path):
 
 def test_focus_holds_and_releases_alerts(tmp_path, monkeypatch):
     from agent import focus
-    from agent.alerts import routines
+    from agent import alerts
     monkeypatch.setattr(focus, "FILE", tmp_path / "f.json")
     monkeypatch.setattr(focus, "_toasts", lambda v: 1)
     monkeypatch.setattr(focus, "_minimize", lambda on: None)
     monkeypatch.setattr(focus, "_arm", lambda s: None)
     sent, toasts = [], []
-    monkeypatch.setattr(routines, "send", lambda a, cfg, now, *x: sent.append(a["title"]))
-    monkeypatch.setattr(routines, "toast", lambda *a, **k: toasts.append(a[0]))
+    monkeypatch.setattr(alerts, "send", lambda a, cfg, now, *x: sent.append(a["title"]))
+    monkeypatch.setattr(alerts, "toast", lambda *a, **k: toasts.append(a[0]))
     monkeypatch.setattr(focus, "routines_cfg", lambda: {})
     import agent.history as h
     monkeypatch.setattr(h, "add", lambda *a, **k: None)

@@ -1,53 +1,75 @@
-"""The dashboard web server: builds the FastAPI app, starts the background loops, and serves the page.
+"""The dashboard web server.
 
-Request flow: the page (web-next/out, a static Next.js export) calls /api/... routes. Those live in
-agent/routes/ (one file per area), agent/chat/api.py (the Chat tab's agent) and heatmap/api.py. They read
-data/snapshot.json, which the loops in background.py keep fresh from agent/sources/.
-Run it with `dash serve` (uvicorn agent.server:app on 127.0.0.1:8787).
+`dash serve` runs this with uvicorn on 127.0.0.1:8787. It mounts the API routes (each area of the dashboard
+keeps its routes at the bottom of its own module), starts the background loops in loops.py, and serves the
+page, which is the static Next.js build in web-next/out.
 """
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 
-from . import background
-from .agents.api import router as agents_router
+from . import (
+    alerts,
+    assistant,
+    autopilot,
+    config,
+    decisions,
+    heatmap,
+    history,
+    llm,
+    loops,
+    markets,
+    power,
+    refresh,
+    tasks,
+    workbench,
+)
 from .config import ROOT
-from .routes import alerts, autopilot, chats, dashboard, decisions, history, ideas, invest, markets, model, power, setup, tasks, workbench
-from heatmap.api import router as heatmap_router
+from .hermes import chat
+from .invest import api as invest
 
-NEXT_OUT = ROOT / "web-next" / "out"
-CLASSIC = ROOT / "web" / "index.html"  # the old single-file page, used until web-next is built
+PAGE = ROOT / "web-next" / "out"
 
 
 @asynccontextmanager
 async def _lifespan(_app):
-    background.start()
+    loops.start()
     yield
 
 
-app = FastAPI(title="Vivaan Dashboard", lifespan=_lifespan)
+app = FastAPI(title="Dashboard", lifespan=_lifespan)
 
-for r in (autopilot, dashboard, tasks, markets, alerts, ideas, invest, setup, model, power, chats, history, decisions, workbench):
-    app.include_router(r.router)
-app.include_router(agents_router)  # Chat tab modes: Hermes / OpenCode over ACP
-app.include_router(heatmap_router)
+for router in (
+    refresh.router,
+    tasks.router,
+    alerts.router,
+    assistant.router,
+    autopilot.router,
+    decisions.router,
+    history.router,
+    markets.router,
+    heatmap.router,
+    invest.router,
+    workbench.router,
+    chat.router,
+    chat.chats_router,
+    llm.router,
+    power.router,
+    config.router,
+):
+    app.include_router(router)
 
 
 @app.get("/")
 def index():
-    """Next.js app if it's been built (web-next/out), else the classic page."""
-    if (NEXT_OUT / "index.html").exists():
-        return FileResponse(NEXT_OUT / "index.html", headers={"Cache-Control": "no-cache"})  # rebuilds show on reload
-    return FileResponse(CLASSIC)
+    if not (PAGE / "index.html").exists():
+        return PlainTextResponse("The page isn't built yet. Run `npm run build` in web-next.", status_code=503)
+    return FileResponse(PAGE / "index.html", headers={"Cache-Control": "no-cache"})  # so a rebuild shows on reload
 
 
-@app.get("/classic")
-def classic():
-    return FileResponse(CLASSIC)
-
-
-# Next.js static assets (/_next/..., manifest, icon). Mounted last so /api routes win.
-if NEXT_OUT.exists():
-    from fastapi.staticfiles import StaticFiles
-    app.mount("/", StaticFiles(directory=NEXT_OUT, html=True), name="next")
+# The page's own files (/_next/..., icons, manifest). Mounted last so the /api routes win.
+if PAGE.exists():
+    app.mount("/", StaticFiles(directory=PAGE, html=True), name="page")

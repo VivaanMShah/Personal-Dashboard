@@ -127,7 +127,7 @@ def _inside(root: Path, args: dict) -> bool:
 
 
 def _build(pid: str, session_factory=None):
-    from .agents import sessions
+    from .hermes import chat
     p = get(pid)
     work = DIR / pid / "repo"
     log = p["log"]
@@ -135,7 +135,7 @@ def _build(pid: str, session_factory=None):
         base = _copy(work)
         p["base"] = base
         _save(p)
-        s = (session_factory or sessions.AgentSession)(f"selfedit-{pid}")
+        s = (session_factory or chat.AgentSession)(f"selfedit-{pid}")
         allowed, denied = [], []
 
         def emit(ev):
@@ -224,9 +224,9 @@ def _npm_build(web: Path, log: list) -> str:
 
 def _decision(p):
     from . import decisions
-    from .alerts import routines
+    from . import alerts
     from .config import load
-    base = routines.public_url(load())
+    base = alerts.public_url(load())
     files = ", ".join(f"{c['path']} (+{c['plus']}/-{c['minus']})" for c in p["changed"][:8])
     prev = f"\nPreview: <{base}/preview/{p['id']}/>" if base and p.get("preview_build") == "ok" else \
         ("\nThe page didn't build in the copy, so applying it would break the page." if p.get("preview_build") == "failed" else "")
@@ -237,8 +237,8 @@ def _decision(p):
 
 
 def _tell(p, title, msg):
-    from .alerts import routines
-    routines.push({"kind": "decision", "key": f"selfedit|{p['id']}|{p['status']}", "title": title, "message": msg}, quiet_ok=True)
+    from . import alerts
+    alerts.push({"kind": "decision", "key": f"selfedit|{p['id']}|{p['status']}", "title": title, "message": msg}, quiet_ok=True)
 
 
 def diff_text(pid: str) -> str:

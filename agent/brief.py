@@ -95,10 +95,10 @@ def maybe_brief(snap, cfg, force=False):
             if age < b.get("min_hours", 2):
                 return {**prev, "skipped": f"last brief {age:.1f}h ago"}
 
-    from .llm import jobs
+    from . import llm
     try:  # your local model writes it; when it's off the last brief stays up
-        text, by = jobs.small(PROMPT.format(now=now.strftime("%a %b %d %Y, %I:%M %p"), digest=d), cfg)
-    except jobs.LocalOff:
+        text, by = llm.small(PROMPT.format(now=now.strftime("%a %b %d %Y, %I:%M %p"), digest=d), cfg)
+    except llm.LocalOff:
         return {**prev, "by": state.get("by"), "skipped": "local model off"}
     state = {"text": text, "at": now.isoformat(timespec="seconds"), "hash": h, "digest_chars": len(d), "by": by}
     STATE.write_text(json.dumps(state))

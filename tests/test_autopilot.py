@@ -88,10 +88,10 @@ def test_valid_rejects_unknown_targets(ap):
 
 
 def test_act_caps_undo_and_suggest(ap, monkeypatch):
-    from agent import store
+    from agent import tasks
     added, deleted = [], []
-    monkeypatch.setattr(store, "add_task", lambda *a: added.append(a) or 41)
-    monkeypatch.setattr(store, "delete_task", lambda i: deleted.append(i))
+    monkeypatch.setattr(tasks, "add_task", lambda *a: added.append(a) or 41)
+    monkeypatch.setattr(tasks, "delete_task", lambda i: deleted.append(i))
     st = ap.load_state()
     e = ap.act({"type": "add_task", "title": "Start EWA 11", "due": None, "priority": 1, "ref": "r1"}, st, snap(), {})
     assert e["undo"] == {"task_id": 41} and ap.act({"type": "add_task", "title": "again", "ref": "r1"}, st, snap(), {}) is None  # same ref
@@ -121,21 +121,21 @@ def test_should_think_and_parse(ap):
 
 def test_owns_needs_config(ap):
     assert not ap.owns({}) and ap.owns({"autopilot": {"enabled": True}})
-    from agent.alerts import routines
+    from agent import alerts
     cfg = {"alerts": {"due_reminders": [24, 3]}, "autopilot": {"enabled": True}}
-    assert routines.stages_for({}, cfg) == [3.0] and routines.due_routines(cfg, NOW, {"ran": {}}) == []
+    assert alerts.stages_for({}, cfg) == [3.0] and alerts.due_routines(cfg, NOW, {"ran": {}}) == []
 
 
 def test_discover_scores_market_wide_and_marks_yours():
-    from agent.invest import discover
+    from agent.invest import market
     q = lambda s, cap=5e10, price=50, **k: {"symbol": s, "shortName": s, "quoteType": "EQUITY", "marketCap": cap, "regularMarketPrice": price,
                                             "regularMarketChangePercent": 1.0, **k}
     screens = {"undervalued_growth_stocks": [q("AAA", forwardPE=9, averageAnalystRating="1.5 - Buy"), q("TINY", cap=1e8)],
                "growth_technology_stocks": [q("AAA"), q("NVDA")], "most_actives": [q("BBB"), q("PENNY", price=2), q("SPYX", quoteType="ETF")]}
-    rows = discover.candidates(10, pull=lambda n: screens.get(n, []), mine={"NVDA"})
+    rows = market.candidates(10, pull=lambda n: screens.get(n, []), mine={"NVDA"})
     syms = [r["symbol"] for r in rows]
     assert syms[0] == "AAA" and "TINY" not in syms and "PENNY" not in syms and "SPYX" not in syms
-    assert next(r for r in rows if r["symbol"] == "NVDA")["yours"] and "already yours" in discover.brief(rows)
+    assert next(r for r in rows if r["symbol"] == "NVDA")["yours"] and "already yours" in market.brief(rows)
 
 
 def test_autopilot_research_outside_lists_and_ideas_after_close(ap, monkeypatch):

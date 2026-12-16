@@ -8,17 +8,20 @@ check() runs every few minutes: watching -> open when the entry triggers; open -
 price crosses them; a review date that passes sends one reminder. Each change can alert ("ideas" kind).
 scorecard() = how the closed ideas did on paper (win rate, average return), plus the open ones so far.
 """
+
 from datetime import date, datetime
+from . import market
+import pandas as pd
 
-from . import store
 
-FILE = "trade_ideas.json"
+# ---- Trade-idea tracker with a paper scorecard. Ideas are research to judge, never orders: nothing here trades.
+IDEAS = "trade_ideas.json"
 STATUSES = ("watching", "open", "stopped", "target", "closed", "expired")
 CLOSED = ("stopped", "target", "closed", "expired")
 
 
 def _load() -> dict:
-    d = store.read(FILE, {})
+    d = market.read(IDEAS, {})
     d.setdefault("ideas", [])
     return d
 
@@ -32,7 +35,7 @@ def _f(v):
 
 
 def validate(i: dict) -> dict:
-    from ..market_lists import clean_symbol
+    from ..markets import clean_symbol
     out = {"symbol": clean_symbol(i.get("symbol")), "direction": str(i.get("direction") or "long").lower(),
            "thesis": str(i.get("thesis") or "").strip()[:1200], "entry": _f(i.get("entry")),
            "entry_rule": i.get("entry_rule") or None, "stop": _f(i.get("stop")), "target": _f(i.get("target")),
@@ -60,10 +63,9 @@ def add(idea: dict, price: float | None = None, now: datetime | None = None) -> 
     now = now or datetime.now()
     i = validate(idea)
     if price is None:
-        from . import quotes
-        q = quotes.get([i["symbol"]]).get(i["symbol"])
+        q = market.get([i["symbol"]]).get(i["symbol"])
         price = q["price"] if q else None
-    with store.lock():
+    with market.lock():
         d = _load()
         i.update(id=max((x["id"] for x in d["ideas"]), default=0) + 1, created=now.isoformat(timespec="seconds"),
                  start_price=price, last_price=price, last_at=now.isoformat(timespec="seconds"), events=[])
@@ -72,14 +74,14 @@ def add(idea: dict, price: float | None = None, now: datetime | None = None) -> 
         else:
             i["status"] = "watching"
         d["ideas"].append(i)
-        store.write(FILE, d)
+        market.write(IDEAS, d)
     return with_return(i)
 
 
 def update(idea_id: int, changes: dict, now: datetime | None = None) -> dict:
     """Edit fields, or close it now (changes = {"status": "closed"}) at the last price."""
     now = now or datetime.now()
-    with store.lock():
+    with market.lock():
         d = _load()
         i = next((x for x in d["ideas"] if x["id"] == int(idea_id)), None)
         if not i:
@@ -90,16 +92,16 @@ def update(idea_id: int, changes: dict, now: datetime | None = None) -> dict:
         if editable:
             merged = validate({**i, **editable})
             i.update({k: merged[k] for k in editable})
-        store.write(FILE, d)
+        market.write(IDEAS, d)
         return with_return(i)
 
 
 def delete(idea_id: int) -> bool:
-    with store.lock():
+    with market.lock():
         d = _load()
         n = len(d["ideas"])
         d["ideas"] = [x for x in d["ideas"] if x["id"] != int(idea_id)]
-        store.write(FILE, d)
+        market.write(IDEAS, d)
         return len(d["ideas"]) < n
 
 
@@ -152,19 +154,18 @@ def check(now: datetime | None = None, quotes_fn=None, cfg=None) -> list[tuple[d
     live = [i for i in _load()["ideas"] if i["status"] in ("open", "watching")]
     if not live:
         return []
-    from . import quotes
-    q = (quotes_fn or quotes.get)(sorted({i["symbol"] for i in live}))
+    q = (quotes_fn or market.get)(sorted({i["symbol"] for i in live}))
     happened = []
-    with store.lock():
+    with market.lock():
         d = _load()
         for i in d["ideas"]:
             if i["status"] in ("open", "watching") and i["symbol"] in q:
                 for what in step(i, q[i["symbol"]]["price"], now):
                     happened.append((dict(i), what))
-        store.write(FILE, d)
-    from ..alerts import routines
+        market.write(IDEAS, d)
+    from .. import alerts
     for i, what in happened:
-        routines.push({"kind": "ideas", "key": f"idea|{i['id']}|{what[:20]}|{now.date()}",
+        alerts.push({"kind": "ideas", "key": f"idea|{i['id']}|{what[:20]}|{now.date()}",
                        "title": f"Idea {i['symbol']} ({i['direction']}): {what.split(' (')[0]}",
                        "message": f"{what}\nThesis: {i['thesis'][:160]}"}, cfg, now)
     return happened
@@ -182,3 +183,86 @@ def scorecard(ideas: list[dict] | None = None) -> dict:
             "open": len(opened), "open_avg": avg([i["return_pct"] for i in opened]),
             "watching": sum(1 for i in ideas if i["status"] == "watching"),
             "by_source": {s: {"closed": len(by(s)), "avg_return": avg(by(s))} for s in ("you", "hermes") if by(s)}}
+
+
+# ---- Portfolio risk checks on your synced holdings (data/holdings.json).
+RISK = "risk.json"
+FUNDS = {"ETFs", "ETF", "Fund", "Funds"}  # heatmap sector names for index funds
+LIMITS = {"position": 25, "top3": 70, "sector": 40, "corr": 0.8, "drawdown": 15, "day": -3}
+
+
+def analyse(positions: list[dict], totals: dict | None, closes: pd.DataFrame | None, sector_of) -> dict:
+    """positions = holdings.build() rows (symbol, shares, value, weight); closes = daily closes, one column per symbol."""
+    findings = []
+    add = lambda level, key, text: findings.append({"level": level, "key": key, "text": text})
+    priced = [p for p in positions if p.get("value")]
+    w = sorted(((p["symbol"], p.get("weight") or 0) for p in priced), key=lambda x: -x[1])
+    single = [x for x in w if (sector_of(x[0]) or "") not in FUNDS]  # a broad fund like SPY isn't a concentration risk
+    if single and single[0][1] > LIMITS["position"]:
+        add("warn", f"pos|{single[0][0]}", f"{single[0][0]} is {single[0][1]:.0f}% of your stocks (over {LIMITS['position']}%)")
+    top3 = sum(x[1] for x in single[:3])
+    if len(single) > 3 and top3 > LIMITS["top3"]:
+        add("info", "top3", f"Your top three single stocks are {top3:.0f}% of your stocks")
+    sectors: dict[str, float] = {}
+    for s, pct in w:
+        sec = sector_of(s) or "Unclassified"
+        sectors[sec] = sectors.get(sec, 0) + pct
+    for sec, pct in sectors.items():
+        if pct > LIMITS["sector"] and sec not in FUNDS | {"Unclassified"}:
+            add("warn", f"sec|{sec}", f"{sec} is {pct:.0f}% of your stocks (over {LIMITS['sector']}%)")
+    corr, dd = None, None
+    if closes is not None and not closes.empty:
+        rets = closes.pct_change().dropna(how="all")
+        cols = [c for c in rets.columns if rets[c].notna().sum() > 40]
+        if len(cols) >= 2:
+            m = rets[cols].corr()
+            pairs = [(a, b, float(m.loc[a, b])) for i, a in enumerate(cols) for b in cols[i + 1:]]
+            hot = sorted([p for p in pairs if p[2] >= LIMITS["corr"]], key=lambda p: -p[2])
+            corr = {"avg": round(sum(p[2] for p in pairs) / len(pairs), 2),
+                    "pairs": [{"a": a, "b": b, "corr": round(c, 2)} for a, b, c in hot[:5]]}
+            for a, b, c in hot[:3]:
+                add("info", f"corr|{a}|{b}", f"{a} and {b} move together (correlation {c:.2f}): less diversified than it looks")
+        shares = {p["symbol"]: p["shares"] for p in priced if p["symbol"] in closes.columns}
+        if shares:
+            value = sum(closes[s].ffill() * n for s, n in shares.items()).dropna()
+            if len(value) > 5:
+                peak = value.cummax()
+                cur = float((value.iloc[-1] / peak.iloc[-1] - 1) * 100)
+                worst = float(((value / peak) - 1).min() * 100)
+                dd = {"current": round(cur, 1), "max": round(worst, 1), "peak_date": str(value.idxmax().date())}
+                if cur <= -LIMITS["drawdown"]:
+                    add("warn", "dd", f"Your stocks are {abs(cur):.0f}% below their 6-month peak ({dd['peak_date']})")
+    if totals and totals.get("day_pct") is not None and totals["day_pct"] <= LIMITS["day"]:
+        add("warn", "day", f"Portfolio down {abs(totals['day_pct']):.1f}% today")
+    return {"findings": findings, "sectors": [{"name": k, "pct": round(v, 1)} for k, v in sorted(sectors.items(), key=lambda x: -x[1])],
+            "corr": corr, "drawdown": dd, "weights": [{"symbol": s, "pct": p} for s, p in w]}
+
+
+def refresh(now: datetime | None = None, cfg=None) -> dict:
+    from .. import markets
+    now = now or datetime.now()
+    h = markets.build_holdings()
+    pos = [p for p in h.get("positions", []) if p.get("value")]
+    closes = None
+    if pos:
+        import yfinance as yf
+
+        from ..sources import YF_LOCK
+        syms = [p["symbol"] for p in pos]
+        with YF_LOCK:
+            df = yf.download(syms, period="6mo", interval="1d", auto_adjust=True, progress=False, group_by="ticker", threads=True)
+        closes = pd.DataFrame({s: (df[s]["Close"] if isinstance(df.columns, pd.MultiIndex) else df["Close"]) for s in syms})
+    try:
+        from agent import heatmap
+        sector_of = lambda s: heatmap.info(s).get("sector")
+    except Exception:
+        sector_of = lambda s: None
+    d = {"checked": now.isoformat(timespec="seconds"), "asof": h.get("asof"), "synced_at": h.get("synced_at"),
+         **analyse(pos, h.get("totals"), closes, sector_of)}
+    market.write(RISK, d)
+    from .. import alerts
+    for f in d["findings"]:
+        if f["level"] == "warn":
+            alerts.push({"kind": "risk", "key": f"risk|{f['key']}|{now.date()}", "title": "Portfolio check",
+                           "message": f"{f['text']} (as of {d['asof'] or now.date()})"}, cfg, now)
+    return d

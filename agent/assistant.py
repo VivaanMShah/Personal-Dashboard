@@ -6,15 +6,21 @@ Allowed actions (only these run; everything touches your own task list, nothing 
   {"type": "complete_task", "id": 12}
   {"type": "reschedule", "id": 12, "due": "2026-11-27T09:00"}
 """
+
 import json
 import re
 from datetime import datetime
-
-from . import brief, store
+from . import brief, tasks
 from .config import DATA
-from .llm import claude_cli
-from .llm.text import json_list
+from . import llm
+from .llm import json_list
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+from . import refresh
+from .config import load
 
+
+# ---- Today's ask box and the Ideas card: the model answers or suggests, and the server carries out the safe actions.
 SUGGEST_FILE = DATA / "suggestions.json"
 
 RULES = """You can change Vivaan's OWN task list (tasks tagged "mine #id"). Carmen/Notion/calendar items are read-only,
@@ -61,17 +67,15 @@ def _parse(text):
 def add_task(title, due=None, priority=2):
     """New tasks go to Notion when it's connected (that's where Vivaan keeps them), else the local list.
     Returns where it went: "notion" or "mine"."""
-    from .config import load
     cfg = load()
     n = cfg.get("notion", {})
     if n.get("token") and n.get("database_id"):
-        from .sources import notion
-        notion.create(cfg, title, due, "High" if priority == 1 else None)
+        from . import sources
+        sources.create(cfg, title, due, "High" if priority == 1 else None)
         import threading
-        from . import refresh
         threading.Thread(target=refresh.refresh_tasks, daemon=True).start()  # shows up on the page in ~2s
         return "notion"
-    store.add_task(title, due, priority)
+    tasks.add_task(title, due, priority)
     return "mine"
 
 
@@ -83,10 +87,10 @@ def apply(action):
         return (f"Added “{action['title']}”" + (" to Notion" if where == "notion" else "")
                 + (f" (due {action['due'].replace('T', ' ')})" if action.get("due") else ""))
     if t == "complete_task" and action.get("id"):
-        store.set_done(int(action["id"]))
+        tasks.set_done(int(action["id"]))
         return f"Completed task #{action['id']}"
     if t == "reschedule" and action.get("id") and action.get("due"):
-        store.set_due(int(action["id"]), action["due"])
+        tasks.set_due(int(action["id"]), action["due"])
         return f"Moved task #{action['id']} to {action['due'].replace('T', ' ')}"
     raise ValueError(f"not allowed: {t}")
 
@@ -96,8 +100,7 @@ def ask(question, snap, history, cfg):
     past = "\n".join(f"{m['role']}: {m['content']}" for m in history[-6:])
     prompt = (f"It is {now}.\n\nDASHBOARD DATA:\n{brief.digest(snap)}\n\n"
               f"CONVERSATION SO FAR:\n{past}\n\nuser: {question}")
-    from .llm import jobs
-    reply, actions = _parse(jobs.small(prompt, cfg, system=ASK_SYSTEM)[0])
+    reply, actions = _parse(llm.small(prompt, cfg, system=ASK_SYSTEM)[0])
     done = []
     for a in actions:
         try:
@@ -138,15 +141,14 @@ def _clean(items):
 
 def _local(cfg):
     """(llm, model_info) when a local model is up, else None."""
-    from .llm import local
-    llm = local.client(cfg, timeout=180)
-    if not llm:
+    client = llm.client(cfg, timeout=180)
+    if not client:
         return None
     try:
-        loaded = llm.model_info()
+        loaded = client.model_info()
     except Exception:
         return None
-    return (llm, loaded[0]) if loaded else None
+    return (client, loaded[0]) if loaded else None
 
 
 def suggestions(snap, cfg, force=False, engine=None):
@@ -167,23 +169,22 @@ def suggestions(snap, cfg, force=False, engine=None):
     if engine != "claude":
         got = _local(cfg)
         if got:
-            llm, info = got
+            client, info = got
             try:
-                msg = llm.complete([{"role": "system", "content": "Return only a valid JSON list. No prose, no markdown."},
+                msg = client.complete([{"role": "system", "content": "Return only a valid JSON list. No prose, no markdown."},
                                     {"role": "user", "content": prompt}])
                 items = _clean(json_list(msg.get("content")))
-                source = {"engine": "local", "model": info["label"], "secs": llm.last_stats.get("secs")}
+                source = {"engine": "local", "model": info["label"], "secs": client.last_stats.get("secs")}
             except Exception as e:
                 note = f"Local model failed ({str(e)[:80]})."
         else:
             note = "Local model is off."
-    from .llm import jobs
-    if not items and engine != "claude" and not jobs.fallback(cfg):
+    if not items and engine != "claude" and not llm.fallback(cfg):
         # local only: keep the last ideas up instead of spending a Claude call
         return {**(cached or {"items": [], "source": None}), "note": note + " Showing the last ideas."}
     if not items:
         model = cfg.get("brief", {}).get("model", "haiku")
-        raw = claude_cli.run(claude_cli.find_exe(), model, prompt, system="Return only valid JSON.")
+        raw = llm.run(llm.find_exe(), model, prompt, system="Return only valid JSON.")
         items = _clean(json_list(raw))
         source = {"engine": "claude", "model": f"Claude {model.title()}"}
     if not items and cached and cached.get("items"):
@@ -192,3 +193,41 @@ def suggestions(snap, cfg, force=False, engine=None):
     out = {"at": datetime.now().isoformat(timespec="seconds"), "items": items, "source": source, "note": note}
     SUGGEST_FILE.write_text(json.dumps(out), encoding="utf-8")
     return out
+
+
+# ---- Ideas card and the ask box (agent/assistant.py): suggestions, accepting one, and asking a question.
+router = APIRouter()
+
+
+@router.get("/api/suggestions")
+def api_suggestions(force: bool = False):
+    """Ideas card. Always the local model (Basalt); if it's off, the last ideas stay up."""
+    try:
+        return suggestions(refresh.live_snapshot(), load(), force=force)
+    except Exception as e:
+        raise HTTPException(502, str(e)[:300])
+
+
+@router.post("/api/action")
+def action(a: dict):
+    """Accept one suggestion (same allowed actions as the ask box)."""
+    try:
+        return {"done": apply(a)}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+class AskIn(BaseModel):
+    question: str
+    history: list[dict] = []
+
+
+@router.post("/api/ask")
+def api_ask(a: AskIn):
+    """Ask the local model about your dashboard; it can also add, complete or reschedule your own tasks."""
+    if not a.question.strip():
+        raise HTTPException(400, "empty question")
+    try:
+        return ask(a.question, refresh.live_snapshot(), a.history, load())
+    except Exception as e:
+        raise HTTPException(502, str(e)[:300])

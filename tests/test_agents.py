@@ -4,7 +4,7 @@ import threading
 import pytest
 
 from agent import mcp_server
-from agent.agents import modes, sessions
+from agent.hermes import acp, chat
 
 
 class FakeClient:
@@ -56,12 +56,12 @@ class FakeClient:
 @pytest.fixture
 def fake(monkeypatch):
     FakeClient.instances.clear()
-    monkeypatch.setattr(sessions, "ACPClient", FakeClient)
-    monkeypatch.setattr(modes, "command", lambda cfg, agent: ([agent, "acp"], {}))
-    monkeypatch.setattr(sessions, "load", lambda: {})
-    sessions.SESSIONS.clear()
+    monkeypatch.setattr(chat, "ACPClient", FakeClient)
+    monkeypatch.setattr(acp, "command", lambda cfg, agent: ([agent, "acp"], {}))
+    monkeypatch.setattr(chat, "load", lambda: {})
+    chat.SESSIONS.clear()
     yield FakeClient
-    sessions.SESSIONS.clear()
+    chat.SESSIONS.clear()
 
 
 def chunk(text, kind="agent_message_chunk"):
@@ -77,14 +77,14 @@ def run(s, mode, msg, history=None, cwd=None, script=None):
 
 
 def test_turn_streams_text_and_reuses_session(fake):
-    s = sessions.get("c1")
+    s = chat.get("c1")
     evs = []
     s.run("chat", "hi", [], None, evs.append)
     c = fake.instances[0]
     assert c.cmd == ["hermes", "acp"]
     assert [e["type"] for e in evs] == ["session", "stats", "done"] and evs[0]["agent_session"] == "s1"
     first = c.prompts()[0]
-    assert first.startswith("hi" + sessions.CTX_OPEN) and modes.BASE in first and "Mode: Chat" in first
+    assert first.startswith("hi" + chat.CTX_OPEN) and acp.BASE in first and "Mode: Chat" in first
     # reasoning effort set for the mode, edits always ask
     sets = [p for m, p in c.requests if m == "session/set_config_option"]
     assert {"sessionId": "s1", "configId": "reasoning_effort", "value": "low"} in sets
@@ -99,7 +99,7 @@ def test_turn_streams_text_and_reuses_session(fake):
 
 
 def test_edited_history_undoes_in_same_session(fake):
-    s = sessions.get("c2")
+    s = chat.get("c2")
     s.client = None
     run(s, "chat", "first", history=[])
     c = fake.instances[0]
@@ -119,7 +119,7 @@ def test_edited_history_undoes_in_same_session(fake):
 
 
 def test_linked_session_is_reopened_after_restart(fake):
-    s = sessions.get("c9")
+    s = chat.get("c9")
     FakeClient.load = None
     # the chat is linked to Hermes session "h1"; this server has never seen it
     evs = []
@@ -127,7 +127,7 @@ def test_linked_session_is_reopened_after_restart(fake):
 
     def init(self, *a, **k):
         orig(self, *a, **k)
-        self.load_script = [{"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": sessions.prompt_text("hello", [modes.BASE])}},
+        self.load_script = [{"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": chat.prompt_text("hello", [acp.BASE])}},
                             chunk("hi there")]
     FakeClient.__init__ = init
     try:
@@ -136,33 +136,33 @@ def test_linked_session_is_reopened_after_restart(fake):
     finally:
         FakeClient.__init__ = orig
     c = fake.instances[0]
-    assert ("session/load", {"sessionId": "h1", "cwd": str(sessions.ROOT), "mcpServers": modes.mcp_servers()}) in c.requests
+    assert ("session/load", {"sessionId": "h1", "cwd": str(chat.ROOT), "mcpServers": acp.mcp_servers()}) in c.requests
     assert not [1 for m, p in c.requests if m == "session/new"]
     assert evs[0] == {"type": "session", "agent_session": "h1"}
-    assert c.prompts()[-1].startswith("next" + sessions.CTX_OPEN) and "Earlier in this conversation" not in c.prompts()[-1]
+    assert c.prompts()[-1].startswith("next" + chat.CTX_OPEN) and "Earlier in this conversation" not in c.prompts()[-1]
     assert not any(e["type"] == "text" for e in evs)  # the replayed history isn't streamed to the page
 
 
 def test_user_turns_round_trip():
-    prompt = sessions.prompt_text("q3", [modes.instruction("chat", "x", first=True),
-                                         sessions.REPLAY + "\nVivaan: q1\n\nYou: line one\n\nline two\n\nVivaan: q2\n\nYou: a2"])
-    assert sessions.user_turns(prompt) == [
+    prompt = chat.prompt_text("q3", [acp.instruction("chat", "x", first=True),
+                                         chat.REPLAY + "\nVivaan: q1\n\nYou: line one\n\nline two\n\nVivaan: q2\n\nYou: a2"])
+    assert chat.user_turns(prompt) == [
         {"role": "user", "content": "q1"}, {"role": "assistant", "content": "line one\n\nline two"},
         {"role": "user", "content": "q2"}, {"role": "assistant", "content": "a2"}, {"role": "user", "content": "q3"}]
-    assert sessions.user_turns("plain question") == [{"role": "user", "content": "plain question"}]
+    assert chat.user_turns("plain question") == [{"role": "user", "content": "plain question"}]
 
 
 def test_common_cuts_at_turn_boundary():
     u, a = (lambda t: {"role": "user", "content": t}), (lambda t: {"role": "assistant", "content": t})
     have = [u("q1"), a("a1"), u("q2"), a("a2")]
-    assert sessions.common(have, have) == 4
-    assert sessions.common(have, [u("q1"), a("a 1")]) == 2  # whitespace doesn't count
-    assert sessions.common(have, [u("q1"), a("edited")]) == 0  # an edited reply redoes its turn
-    assert sessions.common(have, [u("q1"), a("a1"), u("q2 edited")]) == 2
+    assert chat.common(have, have) == 4
+    assert chat.common(have, [u("q1"), a("a 1")]) == 2  # whitespace doesn't count
+    assert chat.common(have, [u("q1"), a("edited")]) == 0  # an edited reply redoes its turn
+    assert chat.common(have, [u("q1"), a("a1"), u("q2 edited")]) == 2
 
 
 def test_fold_loaded_session():
-    msgs = sessions.fold([
+    msgs = chat.fold([
         {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "what's due?"}},
         chunk("checking", "agent_thought_chunk"),
         {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "mcp__dashboard__get_tasks"},
@@ -177,7 +177,7 @@ def test_fold_loaded_session():
     assert st[0] == {"kind": "text", "text": "", "think": "checking"}
     assert st[1] == {"kind": "tool", "id": "t1", "tool": "dashboard: get_tasks", "status": "ok", "result": "SDP 5"}
     assert st[2]["text"] == "SDP 5 is due" and len(msgs) == 2
-    assert sessions.history_of(msgs) == [{"role": "user", "content": "what's due?"}, {"role": "assistant", "content": "SDP 5 is due"}]
+    assert chat.history_of(msgs) == [{"role": "user", "content": "what's due?"}, {"role": "assistant", "content": "SDP 5 is due"}]
 
 
 def test_export_messages():
@@ -188,7 +188,7 @@ def test_export_messages():
             {"role": "tool", "tool_call_id": "c1", "content": "a.txt"},
             {"role": "assistant", "content": "done"},
             {"role": "user", "content": "dropped", "active": 0}]
-    msgs = sessions.export_messages(rows)
+    msgs = chat.export_messages(rows)
     assert [m["role"] for m in msgs] == ["user", "assistant"]
     st = msgs[1]["steps"]
     assert st[0]["think"] == "hmm" and st[1]["tool"] == "terminal" and st[1]["args"] == {"command": "ls"}
@@ -212,7 +212,7 @@ def test_hermes_sessions_from_db(tmp_path, monkeypatch):
     db.commit()
     db.close()
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    out = sessions.hermes_sessions({})
+    out = chat.hermes_sessions({})
     assert [(x["id"], x["acp"], x["source"]) for x in out] == [("a", True, "acp"), ("b", False, "cli")]
 
 
@@ -222,36 +222,36 @@ def test_check_acp_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     cfg = home / "config.yaml"
     cfg.write_text("platform_toolsets:\n  cli: [terminal, file]\n  acp: [memory, skills, web]  # safe\n", encoding="utf-8")
-    modes.check_acp_tools("")
+    acp.check_acp_tools("")
     for bad in ("platform_toolsets:\n  cli: [terminal]\n", "platform_toolsets:\n  acp: [web, terminal]\n", "x: 1\n"):
         cfg.write_text(bad, encoding="utf-8")
         with pytest.raises(PermissionError):
-            modes.check_acp_tools("")
+            acp.check_acp_tools("")
 
 
 def test_mode_switch_sends_hint_and_effort(fake):
-    s = sessions.get("c3")
+    s = chat.get("c3")
     run(s, "chat", "a", history=[])
     run(s, "research", "b", history=s.history)
     c = fake.instances[0]
     last = c.prompts()[-1]
-    assert "Mode: Research" in last and "grounded-citations" in last and modes.BASE not in last
+    assert "Mode: Research" in last and "grounded-citations" in last and acp.BASE not in last
     assert {"sessionId": "s1", "configId": "reasoning_effort", "value": "medium"} in [p for m, p in c.requests if m == "session/set_config_option"]
 
 
 def test_code_mode_uses_opencode_in_folder(fake, tmp_path):
-    s = sessions.get("c4")
+    s = chat.get("c4")
     run(s, "chat", "a", history=[])
     run(s, "code", "b", history=s.history, cwd=str(tmp_path))
     assert len(fake.instances) == 2 and not fake.instances[0].alive
     oc = fake.instances[1]
     assert oc.cmd == ["opencode", "acp"] and oc.cwd == str(tmp_path)
-    assert ("session/new", {"cwd": str(tmp_path), "mcpServers": modes.mcp_servers()}) in oc.requests
+    assert ("session/new", {"cwd": str(tmp_path), "mcpServers": acp.mcp_servers()}) in oc.requests
     assert str(tmp_path) in oc.prompts()[-1]
 
 
 def test_tool_events_and_permission_deny(fake):
-    s = sessions.get("c5")
+    s = chat.get("c5")
     run(s, "chat", "warm up", history=[])
     perm = {"toolCall": {"toolCallId": "t1", "title": "edit a.py", "rawInput": {"path": "a.py"}},
             "options": [{"optionId": "y", "kind": "allow_once"}, {"optionId": "a", "kind": "allow_always"},
@@ -281,7 +281,7 @@ def test_tool_events_and_permission_deny(fake):
 
 
 def test_permission_cancelled_on_stop(fake):
-    s = sessions.get("c6")
+    s = chat.get("c6")
     run(s, "chat", "warm up", history=[])
     s.client.script = [("permission", {"toolCall": {"toolCallId": "t9"}, "options": [{"optionId": "y", "kind": "allow_once"}]})]
     s.run("chat", "go", s.history, None, lambda ev: ev.get("status") == "pending" and threading.Timer(0.05, s.stop).start())
@@ -289,26 +289,26 @@ def test_permission_cancelled_on_stop(fake):
 
 
 def test_other_agent_requests_refused(fake):
-    s = sessions.get("c7")
+    s = chat.get("c7")
     with pytest.raises(Exception):
         s._on_request("fs/write_text_file", {"path": "x"})
 
 
 def test_error_is_emitted(fake, monkeypatch):
-    monkeypatch.setattr(modes, "command", lambda cfg, agent: (_ for _ in ()).throw(FileNotFoundError("no hermes")))
-    evs = run(sessions.get("c8"), "chat", "hi", history=[])
+    monkeypatch.setattr(acp, "command", lambda cfg, agent: (_ for _ in ()).throw(FileNotFoundError("no hermes")))
+    evs = run(chat.get("c8"), "chat", "hi", history=[])
     assert evs[-1] == {"type": "error", "message": "no hermes"}
-    assert not sessions.SESSIONS["c8"].running
+    assert not chat.SESSIONS["c8"].running
 
 
 def test_tool_name():
-    assert sessions.tool_name("mcp__editor_dashboard_bf9d6458__get_tasks") == "dashboard: get_tasks"
-    assert sessions.tool_name("mcp__dashboard__get_email") == "dashboard: get_email"
-    assert sessions.tool_name("write") == "write"
+    assert chat.tool_name("mcp__editor_dashboard_bf9d6458__get_tasks") == "dashboard: get_tasks"
+    assert chat.tool_name("mcp__dashboard__get_email") == "dashboard: get_email"
+    assert chat.tool_name("write") == "write"
 
 
 def test_opencode_asks_before_edits_and_commands():
-    perms = modes.OPENCODE_PERMS["permission"]
+    perms = acp.OPENCODE_PERMS["permission"]
     assert perms["edit"] == perms["bash"] == perms["webfetch"] == "ask"
 
 
@@ -337,21 +337,21 @@ def test_mcp_admin_gets_dashboard_changes(monkeypatch):
 # ---- routes ----
 def test_routes_validate(fake, tmp_path):
     from fastapi import HTTPException
-    from agent.agents import api
+    from agent.hermes import chat
     from agent.server import app
     assert {"/api/agent/chat", "/api/agent/approve", "/api/agent/stop", "/api/agent/reset", "/api/agent/status"} <= set(app.openapi()["paths"])
-    st = api.status()
+    st = chat.status()
     assert [m["id"] for m in st["modes"]] == ["chat", "research", "think", "code"]
-    for body in (api.ChatIn(session="x", message="hi", mode="operator"),
-                 api.ChatIn(session="x", message="hi", mode="code", cwd=str(tmp_path / "missing")),
-                 api.ChatIn(session="x", message="  ", mode="chat")):
+    for body in (chat.ChatIn(session="x", message="hi", mode="operator"),
+                 chat.ChatIn(session="x", message="hi", mode="code", cwd=str(tmp_path / "missing")),
+                 chat.ChatIn(session="x", message="  ", mode="chat")):
         with pytest.raises(HTTPException) as e:
-            api.chat(body)
+            chat.chat(body)
         assert e.value.status_code == 400
     with pytest.raises(HTTPException):
-        api.approve(api.ApproveIn(session="x", call_id="1", decision="approve"))
-    sessions.get("x").running = True
+        chat.approve(chat.ApproveIn(session="x", call_id="1", decision="approve"))
+    chat.get("x").running = True
     with pytest.raises(HTTPException) as e:
-        api.chat(api.ChatIn(session="x", message="hi"))
+        chat.chat(chat.ChatIn(session="x", message="hi"))
     assert e.value.status_code == 409
-    assert api.reset(api.StopIn(session="x")) == {"ok": True} and "x" not in sessions.SESSIONS
+    assert chat.reset(chat.StopIn(session="x")) == {"ok": True} and "x" not in chat.SESSIONS

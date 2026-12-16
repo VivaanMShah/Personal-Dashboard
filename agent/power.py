@@ -4,6 +4,7 @@ The dashboard server stays up either way (its watchdog restarts it), so this wor
 Tailscale even while the bots are off. Used by routes/power.py, the header's power button and `dash agent`.
 The gateway serves every Hermes profile, so "bot" switches the regular and the admin bot together.
 """
+
 import json
 import os
 import subprocess
@@ -11,10 +12,15 @@ import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse
+from .hermes import acp
+from . import llm
+from typing import Literal
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel
+from .config import load
 
-from .agents import modes
-from .llm import local, process
 
+# ---- Turn the agent on and off: the local model (Basalt) and the Hermes bots (the gateway behind Discord).
 WHAT = ("model", "bot", "all")
 _lock = threading.Lock()
 
@@ -29,7 +35,7 @@ def bot_status() -> dict:
         s = json.loads((_hermes_home() / "gateway_state.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"state": "off", "bots": []}
-    if not s.get("pid") or not process._alive(int(s["pid"])):
+    if not s.get("pid") or not llm._alive(int(s["pid"])):
         return {"state": "off", "bots": []}
     bots = [{"name": k, "state": (v or {}).get("state")} for k, v in (s.get("platforms") or {}).items()]
     state = "on" if s.get("gateway_state") == "running" else "starting"
@@ -37,15 +43,15 @@ def bot_status() -> dict:
 
 
 def status(cfg) -> dict:
-    m = process.status(cfg)
+    m = llm.status(cfg)
     return {"model": {"state": {"ready": "on", "loading": "starting", "crashed": "crashed"}.get(m["state"], "off"),
                       "name": m["model"], "percent": m["percent"], "can_start": m["can_start"], "log": m["log"]},
             "bot": bot_status()}
 
 
 def _stop_model(cfg):
-    process.stop(cfg)
-    if not local.find(cfg, fresh=True):
+    llm.stop(cfg)
+    if not llm.find(cfg, fresh=True):
         return
     # Started outside the dashboard (a terminal): find it by its port, and only kill it if it really is Basalt.
     u = urlparse(cfg.get("basalt", {}).get("url") or "")
@@ -59,7 +65,7 @@ def _stop_model(cfg):
     if not out.isdigit():
         raise RuntimeError("Something is using the model's port, but it isn't Basalt. Left it alone.")
     subprocess.run(["taskkill", "/PID", out, "/T", "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-    local._cache["at"] = 0
+    llm._cache["at"] = 0
 
 
 def switch(cfg, what: str, on: bool, force: bool = False) -> dict:
@@ -70,7 +76,7 @@ def switch(cfg, what: str, on: bool, force: bool = False) -> dict:
     with _lock:
         if what in ("model", "all"):
             try:
-                process.start(cfg) if on else _stop_model(cfg)
+                llm.start(cfg) if on else _stop_model(cfg)
             except Exception as e:
                 errors["model"] = str(e)[:300]
         if what in ("bot", "all"):
@@ -78,7 +84,7 @@ def switch(cfg, what: str, on: bool, force: bool = False) -> dict:
                 if (bot_status()["state"] == "off") == on:  # already where he wants it: do nothing
                     # Without -y Hermes refuses to stop while a chat or job is running; `force` interrupts it.
                     args = ("start",) if on else ("stop", *(("-y",) if force else ()))
-                    modes.hermes_cli(cfg, "gateway", *args, timeout=120)
+                    acp.hermes_cli(cfg, "gateway", *args, timeout=120)
                     for _ in range(20 if on else 0):  # the task returns before the gateway has written its state
                         if bot_status()["state"] != "off":
                             break
@@ -89,3 +95,25 @@ def switch(cfg, what: str, on: bool, force: bool = False) -> dict:
             except Exception as e:
                 errors["bot"] = str(e)[:300]
     return {**status(cfg), "errors": errors}
+
+
+# ---- Agent on/off from any of your devices.
+router = APIRouter()
+
+
+class PowerIn(BaseModel):
+    what: Literal["model", "bot", "all"] = "all"
+    on: bool
+    force: bool = False
+
+
+@router.get("/api/power")
+def get_power():
+    return status(load())
+
+
+@router.post("/api/power")
+def set_power(body: PowerIn, x_dash: str | None = Header(None)):
+    if x_dash != "1":
+        raise HTTPException(403, "Missing X-Dash header")
+    return switch(load(), body.what, body.on, body.force)

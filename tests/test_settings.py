@@ -5,8 +5,7 @@ import pytest
 import requests
 from fastapi import HTTPException
 
-from agent import config, settings
-from agent.routes import setup
+from agent import config
 
 TOML = '''# top
 [carmen]
@@ -44,7 +43,7 @@ def test_edits_keep_comments_and_everything_else(cfg):
 
 
 def test_secrets_never_come_back(cfg):
-    g = settings.view(config.load())
+    g = config.view(config.load())
     f = next(x for x in g[0]["fields"] if x["key"] == "ics_url")
     assert f["set"] is True and "value" not in f and "x.edu" not in str(g)
 
@@ -55,39 +54,39 @@ def test_secrets_never_come_back(cfg):
     ("alerts", "hermes_chat", "sms"), ("autopilot", "enabled", "yes"), ("notion", "token", "a\nb"), ("notion", "database_id", "nope")])
 def test_refuses(cfg, s, k, v):
     with pytest.raises(ValueError):
-        settings.save([{"section": "carmen", "key": "days_ahead", "value": 5}, {"section": s, "key": k, "value": v}])
+        config.save([{"section": "carmen", "key": "days_ahead", "value": 5}, {"section": s, "key": k, "value": v}])
     assert cfg.read_text(encoding="utf-8") == TOML  # the good half wasn't written either
 
 
 def test_cleans_pasted_values():
     i = "0123456789abcdef0123456789abcdef"
-    assert settings.clean("notion", "database_id", f"https://www.notion.so/me/Tasks-{i}?v={'f' * 32}") == i
-    assert settings.clean("carmen", "ics_url", " webcal://x.edu/a.ics ") == "https://x.edu/a.ics"
-    assert settings.clean("breaking", "topics", "AI, Fed,, AI") == ["AI", "Fed"]
+    assert config.clean("notion", "database_id", f"https://www.notion.so/me/Tasks-{i}?v={'f' * 32}") == i
+    assert config.clean("carmen", "ics_url", " webcal://x.edu/a.ics ") == "https://x.edu/a.ics"
+    assert config.clean("breaking", "topics", "AI, Fed,, AI") == ["AI", "Fed"]
 
 
 def test_connection_errors_hide_the_link(monkeypatch):
-    from agent.sources import carmen
+    from agent import sources
 
     def boom(cfg):
         raise requests.ConnectionError("https://x.edu/private.ics refused")
-    monkeypatch.setattr(carmen, "fetch", boom)
-    r = settings.test("carmen", {})
+    monkeypatch.setattr(sources, "fetch_carmen", boom)
+    r = config.test("carmen", {})
     assert r["ok"] is False and "private" not in r["message"]
 
 
 def test_other_sites_are_refused():
     with pytest.raises(HTTPException):
-        setup.own_page(x_dash=None, sec_fetch_site="cross-site")
-    setup.own_page(x_dash="1", sec_fetch_site=None)
-    setup.own_page(x_dash=None, sec_fetch_site="same-origin")
+        config.own_page(x_dash=None, sec_fetch_site="cross-site")
+    config.own_page(x_dash="1", sec_fetch_site=None)
+    config.own_page(x_dash=None, sec_fetch_site="same-origin")
 
 
 def test_expired_google_sign_in_can_be_redone(monkeypatch, tmp_path):
     from google.auth.exceptions import RefreshError
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
-    from agent.sources import google_src
+    from agent import sources
 
     class Old:
         valid, expired, refresh_token = False, True, "r"
@@ -98,12 +97,12 @@ def test_expired_google_sign_in_can_be_redone(monkeypatch, tmp_path):
 
     class Flow:
         def run_local_server(self, port): return New()
-    monkeypatch.setattr(google_src, "TOKEN", tmp_path / "t.json")
+    monkeypatch.setattr(sources, "TOKEN", tmp_path / "t.json")
     (tmp_path / "t.json").write_text("old")
     monkeypatch.setattr(Credentials, "from_authorized_user_file", lambda *a: Old())
     monkeypatch.setattr(InstalledAppFlow, "from_client_secrets_file", lambda *a: Flow())
     cfg = {"google": {"credentials_file": "x"}}
     with pytest.raises(RuntimeError, match="expired"):
-        google_src.get_creds(cfg)
-    assert isinstance(google_src.get_creds(cfg, interactive=True), New)
+        sources.get_creds(cfg)
+    assert isinstance(sources.get_creds(cfg, interactive=True), New)
     assert (tmp_path / "t.json").read_text() == "{}"

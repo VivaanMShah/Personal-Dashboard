@@ -246,16 +246,16 @@ def fetch_news(cfg, b, per=4):
     business, sports) plus searches for your topics and the stocks you hold, mixed lane by lane so one round
     covers every kind of news instead of eight stock searches."""
     from concurrent.futures import ThreadPoolExecutor
-    jobs = []
+    llm = []
     for sec in b.get("sections", SECTIONS):
         url = "https://news.google.com/rss" + ("" if sec == "TOP" else f"/headlines/section/topic/{sec}")
-        jobs.append((url, {}, sec.lower(), per, 6))
+        llm.append((url, {}, sec.lower(), per, 6))
     for q in b.get("topics", ["markets", "Nvidia", "AI", "the Fed", "tariffs", "Ohio State"]):
-        jobs.append(("https://news.google.com/rss/search", {"q": f"{q} when:2h"}, q, 2, None))
+        llm.append(("https://news.google.com/rss/search", {"q": f"{q} when:2h"}, q, 2, None))
     for q in _holdings()[:4]:
-        jobs.append(("https://news.google.com/rss/search", {"q": f"{q} stock when:2h"}, q, 2, None))
+        llm.append(("https://news.google.com/rss/search", {"q": f"{q} stock when:2h"}, q, 2, None))
     with ThreadPoolExecutor(max_workers=8) as ex:
-        lanes = list(ex.map(lambda j: _gnews(*j), jobs))
+        lanes = list(ex.map(lambda j: _gnews(*j), llm))
     out, seen = [], set()
     for row in range(max((len(l) for l in lanes), default=0)):  # round-robin: 1st of every lane, then 2nd, ...
         for lane in lanes:
@@ -267,8 +267,8 @@ def fetch_news(cfg, b, per=4):
 
 def _watch(cfg):
     try:
-        from . import market_lists
-        return [s for s in market_lists.all_symbols(market_lists.get()) if s.isalpha()][:30]
+        from . import markets
+        return [s for s in markets.all_symbols(markets.get()) if s.isalpha()][:30]
     except Exception:
         return []
 
@@ -287,12 +287,12 @@ def judge(posts, cfg, llm_fn=None, shown=()):
     prompt = PROMPT.format(holds=", ".join(_holdings()) or "none", watch=", ".join(watch), topics=topics,
                            shown="\n".join(f"- {t}" for t in list(shown)[:25]) or "(nothing yet)", posts=body)
     try:
-        from .llm.text import json_list
+        from .llm import json_list
         if llm_fn:
             raw, by = llm_fn(prompt), "model"
         else:
-            from .llm import jobs
-            raw, by = jobs.small(prompt, cfg, system="Return only a valid JSON list.", timeout=90)
+            from . import llm
+            raw, by = llm.small(prompt, cfg, system="Return only a valid JSON list.", timeout=90)
         out = {}
         for v in json_list(raw):
             if isinstance(v, dict) and v.get("id"):
@@ -402,14 +402,14 @@ def poll(cfg=None, llm_fn=None, now=None, batch=30):
             return []
         verdicts = judge(fresh, cfg, llm_fn, shown=[it["title"] for it in recent])
         keep_at, confirm_at, alert_at = b.get("keep_at", 6), b.get("confirm_at", 7), b.get("alert_at", 8)
-        from .invest import tickers
-        uni = tickers.universe()
+        from .invest import market
+        uni = market.universe()
         added = []
         # best first, so when two stories crowd the same subject the bigger one gets in before the penalty kicks in
         for p in sorted(fresh, key=lambda p: -verdicts.get(p["id"], {}).get("score", 0)):
             v = verdicts.get(p["id"], {"score": 0, "why": "", "topic": "", "cat": "other", "by": ""})
             item = {**p, **v, "found": now_dt.isoformat(timespec="seconds"), "confirmed": [], "text": p["text"][:200]}
-            item["tickers"] = tickers.tag(f"{p['title']} {p['text'][:200]}", uni)
+            item["tickers"] = market.tag(f"{p['title']} {p['text'][:200]}", uni)
             mine = [t for t in item["tickers"] if t in holds]
             item["score"], item["parts"] = score(v["score"], item, holds, last12, common)
             if item["score"] >= confirm_at:
@@ -436,26 +436,26 @@ def poll(cfg=None, llm_fn=None, now=None, batch=30):
 
 
 def _alert(it, cfg, s, now, per_hour):
-    from .alerts import routines
-    st = routines.load_state()
-    if st["muted"].get("breaking") or len(s["sent"]) >= per_hour or routines.quiet_now(cfg, now):
+    from . import alerts
+    st = alerts.load_state()
+    if st["muted"].get("breaking") or len(s["sent"]) >= per_hour or alerts.quiet_now(cfg, now):
         return
     src = it["confirmed"][0] if it["confirmed"] else None
     msg = (f"{it['why']} · r/{it['sub']}" + (f" · confirmed by {src['source']}" if src else " · unconfirmed, Reddit only"))
-    rec = routines.send({"kind": "breaking", "key": f"brk|{it['id']}", "title": it["title"][:120], "message": msg,
+    rec = alerts.send({"kind": "breaking", "key": f"brk|{it['id']}", "title": it["title"][:120], "message": msg,
                          "url": (src or {}).get("url") or it["permalink"]}, cfg, now)
-    st = routines.load_state()
+    st = alerts.load_state()
     st["history"].append(rec)
-    routines.save_state(st)
+    alerts.save_state(st)
     s["sent"].append(time.time())
     it["alerted"] = True
 
 
 def _stock_alert(it, held, cfg, now):
     """A confirmed story about a stock you hold: a "stocks" alert (its own mute, not the breaking rate limit)."""
-    from .alerts import routines
+    from . import alerts
     src = it["confirmed"][0] if it["confirmed"] else None
-    routines.push({"kind": "stocks", "key": f"stk|{it['id']}", "title": f"{', '.join(held)}: {it['title'][:110]}",
+    alerts.push({"kind": "stocks", "key": f"stk|{it['id']}", "title": f"{', '.join(held)}: {it['title'][:110]}",
                    "message": it.get("why") or "News about a stock you hold", "url": (src or {}).get("url") or it.get("permalink")},
                   cfg, now)
     it["alerted"] = True

@@ -20,14 +20,19 @@ Never trades, never sends email, never touches Notion/Carmen. Daily caps per act
 It also takes over the clock jobs: the 7am/market-time routines, the 2:30am research and Sunday review (jobs.py) and
 the 24h deadline reminder (routines keep only the last-resort stage as a safety net).
 """
+
 import json
 import re
 import threading
 import time
 from datetime import date, datetime, timedelta
-
 from .config import DATA, load
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+from .config import ROOT
 
+
+# ---- Autopilot: the dashboard notices what changed, decides what matters, and acts on it. No clock schedules.
 FILE = DATA / "autopilot.json"
 _lock = threading.RLock()
 _wake = threading.Event()
@@ -85,7 +90,7 @@ def poke():
 
 # ---------------- helpers ----------------
 def _parse_dt(v):
-    from .alerts.routines import parse_dt
+    from .alerts import parse_dt
     return parse_dt(v)
 
 
@@ -180,16 +185,16 @@ def about(title: str, sym: str, name: str | None) -> bool:
 def _leads() -> list[dict]:
     """Market-wide screen leads (invest/discover.py, cached 3h); [] when Yahoo is unreachable."""
     try:
-        from .invest import discover
-        return discover.candidates(20)
+        from .invest import market
+        return market.candidates(20)
     except Exception:
         return []
 
 
 def _held() -> dict:
     try:
-        from . import holdings
-        return {p["symbol"]: p for p in holdings.build().get("positions", [])}
+        from . import markets
+        return {p["symbol"]: p for p in markets.build_holdings().get("positions", [])}
     except Exception:
         return {}
 
@@ -201,7 +206,7 @@ def _ev(kind, key, title, detail="", salience=0.3, **kw):
 
 def sense(snap: dict, now: datetime, st: dict, held: dict | None = None, extra: list | None = None) -> list[dict]:
     """New events since last time (each key once). The first run only learns what's there, so it doesn't flood."""
-    from .store import task_key
+    from .tasks import task_key
     held = held if held is not None else _held()
     out = list(extra or [])
     for t in snap.get("tasks", []):
@@ -285,7 +290,7 @@ def _world(quotes: dict, held: dict, st: dict, now: datetime) -> list[dict]:
     except Exception:
         pass
     try:
-        from .agents import jobs
+        from .hermes import jobs
         for n in jobs.notes(12):
             if n.get("status") == "done":
                 out.append(_ev("note", f"note|{n['id']}", f"Note ready: {n.get('title')}", (n.get("text") or "")[-200:], 0.4, note=n["id"]))
@@ -298,8 +303,8 @@ def _world(quotes: dict, held: dict, st: dict, now: datetime) -> list[dict]:
     except Exception:
         pass
     try:
-        from .invest import events
-        for e in events.upcoming(3, now.date()):
+        from .invest import market
+        for e in market.upcoming(3, now.date()):
             if e.get("kind") == "earnings" and (e.get("held") or e.get("symbol") in held):
                 out.append(_ev("earnings", f"earn|{e['symbol']}|{e['date']}", f"{e['symbol']} reports {e['date']}", e.get("title", ""), 0.5,
                                symbol=e["symbol"]))
@@ -463,7 +468,6 @@ Reply with ONLY a JSON object: {"actions":[...]}"""
 
 def model_actions(events, snap, st, done, cfg) -> list[dict]:
     from . import brief
-    from .llm import jobs
     held = _held()
     port = "; ".join(f"{s} {p.get('weight', '?')}% {p.get('day_pct', 0):+.2f}% today" for s, p in list(held.items())[:12]) or "none"
     feed = "\n".join(f"- {f['type']}: {f['title']}" for f in st["feed"][:12]) or "- (empty)"
@@ -476,7 +480,9 @@ def model_actions(events, snap, st, done, cfg) -> list[dict]:
     prompt = (f"It is {datetime.now():%a %b %d %Y, %I:%M %p}.\n\nWHAT JUST HAPPENED:\n{evs}\n\nALREADY DONE BY RULES (don't repeat):\n{did}\n\n"
               f"RECENT FEED:\n{feed}\n\nPORTFOLIO: {port}\n\nMARKET LEADS (outside his lists, from market-wide screens; not everything he owns is "
               f"good and good stocks live outside his lists):\n{leads}\n\nDASHBOARD:\n{brief.digest(snap)[:5000]}\n\nLEFT TODAY: {left}\n\n{MENU}")
-    text, _ = jobs.small(prompt, cfg, system=SYSTEM, timeout=150)
+    from .llm import small
+
+    text, _ = small(prompt, cfg, system=SYSTEM, timeout=150)
     return parse_actions(text)
 
 
@@ -488,7 +494,7 @@ def parse_actions(text: str) -> list[dict]:
             return [a for a in (v.get("actions") or []) if isinstance(a, dict)][:6] if isinstance(v, dict) else []
         except json.JSONDecodeError:
             pass
-    from .llm.text import json_list
+    from .llm import json_list
     try:
         return [a for a in json_list(text) if isinstance(a, dict)][:6]
     except Exception:
@@ -556,10 +562,11 @@ def act(a: dict, st: dict, snap: dict, cfg: dict, mode: str = "act") -> dict | N
     elif t == "idea":
         entry.update(status="open", action=a.get("action"))
     elif t == "add_task":
-        from . import store
-        entry["undo"] = {"task_id": store.add_task(a["title"], a.get("due"), a.get("priority", 2))}
+        from .tasks import add_task
+
+        entry["undo"] = {"task_id": add_task(a["title"], a.get("due"), a.get("priority", 2))}
     elif t == "research":
-        from .agents import jobs
+        from .hermes import jobs
         if a.get("kind") == "weekly":
             n = jobs.submit("weekly")
             st["last_weekly"] = now
@@ -569,30 +576,30 @@ def act(a: dict, st: dict, snap: dict, cfg: dict, mode: str = "act") -> dict | N
             n = jobs.submit("research", a["symbol"])
         entry.update(undo={"note": n["id"]}, card="notes")
     elif t == "draft_reply":
-        from .agents import jobs
+        from .hermes import jobs
         m = next(m for m in snap.get("email", []) if m.get("id") == a["email_id"])
         n = jobs.submit("draft", email=m)
         entry.update(undo={"note": n["id"]}, url=m.get("url"), card="email")
     elif t == "notify":
-        from .alerts import routines
+        from . import alerts
         body = a.get("text") or ""
         if a.get("market"):
-            entry["title"], body = routines.routine_text("market", snap, datetime.now())
+            entry["title"], body = alerts.routine_text("market", snap, datetime.now())
         alert = {"kind": a.get("kind") or "agent", "key": f"auto|{ref or entry['id']}", "title": entry["title"], "message": body or entry["title"],
                  "url": a.get("url")}
         if a.get("task"):
             alert["task"] = a["task"]
         if a.get("brief") and (snap.get("brief") or {}).get("text"):
             alert["long"] = f"{body}\n\n{snap['brief']['text']}"
-        routines.push(alert, cfg)
+        alerts.push(alert, cfg)
         entry["text"] = body[:400]
     elif t == "arrange":
         st["layout"] = {"order": a["order"], "why": str(a.get("why") or "")[:120], "at": now}
         _use(st, t)
         return None  # layout changes aren't feed items
     elif t == "brief":
-        from . import background
-        background.refresh_in_background(force_brief=True)
+        from . import loops
+        loops.refresh_in_background(force_brief=True)
         entry["title"] = "Rewrote the brief"
     elif t == "refresh":
         from . import refresh
@@ -730,10 +737,11 @@ def resolve(fid: str, what: str) -> dict:
         elif what == "undo":
             u = f.get("undo") or {}
             if u.get("task_id"):
-                from . import store
-                store.delete_task(u["task_id"])
+                from .tasks import delete_task
+
+                delete_task(u["task_id"])
             if u.get("note"):
-                from .agents import jobs
+                from .hermes import jobs
                 jobs.delete(u["note"])
             f["status"] = "undone"
         elif what == "accept":
@@ -769,3 +777,58 @@ def pace(area: str, base: float) -> float:
     if st["presence"].get("away_since") and not (area == "news" and _market_open()):
         return base * 3
     return base
+
+
+# ---- Autopilot (agent/autopilot.py): its feed, Today layout, and controls.
+router = APIRouter()
+
+
+@router.get("/api/autopilot")
+def api_view(limit: int = 40):
+    return view(max(1, min(limit, 150)))
+
+
+@router.post("/api/autopilot/think")
+def think():
+    if STATUS.get("thinking"):
+        return {"started": False, "thinking": True}
+    threading.Thread(target=think_now, daemon=True).start()
+    return {"started": True}
+
+
+@router.post("/api/autopilot/seen")
+def api_seen():
+    seen()
+    return {"ok": True}
+
+
+class ModeIn(BaseModel):
+    mode: str
+
+
+@router.post("/api/autopilot/mode")
+def set_mode(m: ModeIn):
+    if m.mode not in ("act", "suggest"):
+        raise HTTPException(400, "act or suggest")
+    p = ROOT / "config.toml"
+    t = p.read_text(encoding="utf-8")
+    sec = re.search(r"^\[autopilot\][^\[]*", t, re.M)
+    if not sec:
+        raise HTTPException(400, "no [autopilot] section in config.toml")
+    body = sec.group(0)
+    nb = re.sub(r'^mode\s*=.*$', f'mode = "{m.mode}"', body, flags=re.M) if re.search(r"^mode\s*=", body, re.M) \
+        else body.rstrip() + f'\nmode = "{m.mode}"\n'
+    p.write_text(t.replace(body, nb), encoding="utf-8")
+    return settings()
+
+
+@router.post("/api/autopilot/{fid}/{what}")
+def api_resolve(fid: str, what: str):
+    if not re.fullmatch(r"[a-z0-9]{4,24}", fid):
+        raise HTTPException(400, "bad id")
+    try:
+        return resolve(fid, what)
+    except KeyError:
+        raise HTTPException(404, "not found")
+    except ValueError as e:
+        raise HTTPException(400, str(e))

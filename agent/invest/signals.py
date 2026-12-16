@@ -14,11 +14,16 @@ Backtest: every signal day on 3 years of history -> return over `hold` days, vs 
 baseline on the same symbols (same count, same hold, seeded). Live: data/signals.json; the invest loop checks once a day after the
 close and alerts when one fires, and fired signals are scored after `hold` days. Paper only.
 """
+
 import random
 from datetime import datetime
+from . import market
+import math
+import time
+from datetime import date, timedelta
 
-from . import store
 
+# ---- Personal signal lab: write a rule, backtest it on your own tickers, then let it run live and see if it holds up.
 FILE = "signals.json"
 OPS = ("<", ">", "<=", ">=", "crosses_above", "crosses_below")
 INDICATORS = ("close", "open", "high", "low", "volume", "sma20", "sma50", "sma200", "ema12", "ema26", "rsi14", "ret1", "ret5", "ret20",
@@ -27,7 +32,7 @@ BENCH = "SPY"
 
 
 def validate(rule: dict) -> dict:
-    from ..market_lists import clean_symbol
+    from ..markets import clean_symbol
     name = str(rule.get("name") or "").strip()[:80]
     conds = rule.get("when") or []
     if not name or not conds or len(conds) > 6:
@@ -151,9 +156,9 @@ def backtest(rule: dict, data: dict | None = None, seed: int = 7) -> dict:
 
 
 def default_symbols() -> list[str]:
-    from .. import holdings
+    from .. import markets
     try:
-        held = [p["symbol"] for p in holdings.load().get("positions", []) if p.get("symbol")]
+        held = [p["symbol"] for p in markets.load_holdings().get("positions", []) if p.get("symbol")]
     except Exception:
         held = []
     return [s for s in held if s != BENCH][:15] or ["NVDA", "AAPL", "MSFT"]
@@ -161,7 +166,7 @@ def default_symbols() -> list[str]:
 
 # ---------------- saved + live ----------------
 def _load():
-    d = store.read(FILE, {})
+    d = market.read(FILE, {})
     d.setdefault("rules", [])
     return d
 
@@ -172,23 +177,23 @@ def rules() -> list[dict]:
 
 def save(rule: dict, bt: dict | None = None) -> dict:
     r = validate(rule)
-    with store.lock():
+    with market.lock():
         d = _load()
         old = next((x for x in d["rules"] if x["name"] == r["name"]), None)
         rec = {**(old or {"created": datetime.now().isoformat(timespec="seconds"), "fired": []}), **r, "live": bool(rule.get("live", True))}
         if bt:
             rec["backtest"] = {k: bt[k] for k in ("signal", "baseline", "vs_bench", "edge_vs_random", "asof")}
         d["rules"] = [x for x in d["rules"] if x["name"] != r["name"]] + [rec]
-        store.write(FILE, d)
+        market.write(FILE, d)
     return rec
 
 
 def delete(name: str) -> bool:
-    with store.lock():
+    with market.lock():
         d = _load()
         n = len(d["rules"])
         d["rules"] = [x for x in d["rules"] if x["name"] != name]
-        store.write(FILE, d)
+        market.write(FILE, d)
     return len(d["rules"]) < n
 
 
@@ -201,7 +206,7 @@ def run_live(now: datetime | None = None, data: dict | None = None, notify=True)
     syms = set().union(*[set(r["symbols"] or default_symbols()) for r in rs]) | {BENCH}
     data = data if data is not None else _history(syms, "2y")
     fired = []
-    with store.lock():
+    with market.lock():
         d = _load()
         for r in d["rules"]:
             if not r.get("live"):
@@ -230,11 +235,11 @@ def run_live(now: datetime | None = None, data: dict | None = None, notify=True)
                             x["bench_ret"] = round((float(ba.iloc[r["hold"] - 1]) / x["bench"] - 1) * 100, 2)
             r["fired"] = r["fired"][-200:]
         d["last_run"] = now.isoformat(timespec="seconds")
-        store.write(FILE, d)
+        market.write(FILE, d)
     if notify and fired:
-        from ..alerts import routines
+        from .. import alerts
         for x in fired[:5]:
-            routines.push({"kind": "ideas", "key": f"sig|{x['rule']}|{x['symbol']}|{x['date']}", "title": f"Signal: {x['rule']} on {x['symbol']}",
+            alerts.push({"kind": "ideas", "key": f"sig|{x['rule']}|{x['symbol']}|{x['date']}", "title": f"Signal: {x['rule']} on {x['symbol']}",
                            "message": f"{x['symbol']} at ${x['price']} matched your rule (as of {x['date']} close). Paper only."}, now=now)
     return fired
 
@@ -244,3 +249,133 @@ def live_stats(r: dict) -> dict:
     ex = [x["ret"] - x["bench_ret"] for x in done if "bench_ret" in x]
     return {"fired": len(r.get("fired", [])), "scored": len(done), "avg": round(sum(x["ret"] for x in done) / len(done), 2) if done else None,
             "vs_bench": round(sum(ex) / len(ex), 2) if ex else None}
+
+
+# ---- Options thesis card: "I think NVDA goes to 160 by March" -> what the options market prices for that.
+_cache: dict = {}
+TTL = 600
+
+
+def _N(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def bs_price(S, K, T, r, sig, call=True):
+    if T <= 0 or sig <= 0:
+        return max(0.0, (S - K) if call else (K - S))
+    d1 = (math.log(S / K) + (r + sig * sig / 2) * T) / (sig * math.sqrt(T))
+    d2 = d1 - sig * math.sqrt(T)
+    return S * _N(d1) - K * math.exp(-r * T) * _N(d2) if call else K * math.exp(-r * T) * _N(-d2) - S * _N(-d1)
+
+
+def implied_vol(price, S, K, T, r, call=True):
+    """Bisection; None when the price is outside what any vol can give."""
+    if not price or price <= 0 or T <= 0:
+        return None
+    lo, hi = 1e-4, 5.0
+    if not bs_price(S, K, T, r, lo, call) <= price <= bs_price(S, K, T, r, hi, call):
+        return None
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        if bs_price(S, K, T, r, mid, call) > price:
+            hi = mid
+        else:
+            lo = mid
+    return (lo + hi) / 2
+
+
+def prob_above(S, K, T, r, sig):
+    if T <= 0 or sig <= 0:
+        return 1.0 if S > K else 0.0
+    d2 = (math.log(S / K) + (r - sig * sig / 2) * T) / (sig * math.sqrt(T))
+    return _N(d2)
+
+
+def _mid(row):
+    b, a, last = row.get("bid") or 0, row.get("ask") or 0, row.get("lastPrice") or 0
+    return (b + a) / 2 if b > 0 and a > 0 else last or None
+
+
+def _chain(sym, expiry):
+    k = (sym, expiry)
+    if k in _cache and time.time() - _cache[k][0] < TTL:
+        return _cache[k][1]
+    import yfinance as yf
+    t = yf.Ticker(sym)
+    ch = t.option_chain(expiry)
+    spot = None
+    try:
+        spot = float(t.fast_info["last_price"])
+    except Exception:
+        h = t.history(period="5d")
+        spot = float(h["Close"].iloc[-1]) if len(h) else None
+    data = {"spot": spot, "calls": ch.calls.fillna(0).to_dict("records"), "puts": ch.puts.fillna(0).to_dict("records"), "at": datetime.now().isoformat(timespec="minutes")}
+    _cache[k] = (time.time(), data)
+    return data
+
+
+def expiries(sym: str) -> list[str]:
+    k = (sym, "_exp")
+    if k in _cache and time.time() - _cache[k][0] < TTL:
+        return _cache[k][1]
+    import yfinance as yf
+    e = list(yf.Ticker(sym).options or [])
+    _cache[k] = (time.time(), e)
+    return e
+
+
+def pick_expiry(exps: list[str], by: str | None) -> str:
+    if not exps:
+        raise ValueError("no listed options for this symbol")
+    target = date.fromisoformat(by) if by else date.today() + timedelta(days=30)  # no date: about a month out
+    after = [e for e in exps if date.fromisoformat(e) >= target]
+    return after[0] if after else exps[-1]
+
+
+def thesis(sym: str, target: float, by: str | None = None, r: float = 0.04, today: date | None = None, chain=None) -> dict:
+    from ..markets import clean_symbol
+    sym = clean_symbol(sym)
+    if not sym or not target or target <= 0:
+        raise ValueError("need a symbol and a target price")
+    exps = expiries(sym) if chain is None else [chain["expiry"]]
+    exp = pick_expiry(exps, by)
+    c = chain or _chain(sym, exp)
+    S = c["spot"]
+    if not S:
+        raise ValueError("no price for this symbol")
+    T = max((date.fromisoformat(exp) - (today or date.today())).days, 0.5) / 365
+    calls, puts = c["calls"], c["puts"]
+    if not calls or not puts:
+        raise ValueError("empty option chain")
+    near = lambda rows, k: min(rows, key=lambda x: abs(x["strike"] - k))
+    ac, ap = near(calls, S), near(puts, S)
+    straddle = (_mid(ac) or 0) + (_mid(ap) or 0)
+    iv_atm = implied_vol(_mid(ac), S, ac["strike"], T, r, True) or ac.get("impliedVolatility") or 0.0
+    up = target >= S
+    tc = near(calls if up else puts, target)
+    iv_t = implied_vol(_mid(tc), S, tc["strike"], T, r, up) or tc.get("impliedVolatility") or iv_atm
+    p_above = prob_above(S, target, T, r, iv_t)
+    # lognormal density for the chart, +-3 sd
+    sd = iv_atm * math.sqrt(T) if iv_atm else 0.3
+    mu = math.log(S) + (r - iv_atm ** 2 / 2) * T
+    lo, hi = S * math.exp(-3 * sd), S * math.exp(3 * sd)
+    pts = []
+    for i in range(61):
+        x = lo + (hi - lo) * i / 60
+        y = math.exp(-((math.log(x) - mu) ** 2) / (2 * sd * sd)) / (x * sd * math.sqrt(2 * math.pi)) if sd else 0
+        pts.append([round(x, 2), y])
+    m = max(y for _, y in pts) or 1
+    pts = [[x, round(y / m, 4)] for x, y in pts]
+    mid = _mid(tc)
+    return {
+        "symbol": sym, "spot": round(S, 2), "target": target, "expiry": exp, "days": round(T * 365), "quote_at": c["at"],
+        "expected_move": round(straddle, 2), "expected_move_pct": round(straddle / S * 100, 1),
+        "range": [round(S - straddle, 2), round(S + straddle, 2)],
+        "iv_atm": round(iv_atm * 100, 1), "iv_target": round(iv_t * 100, 1),
+        "prob_above": round(p_above * 100, 1), "prob_below": round((1 - p_above) * 100, 1),
+        "needed_pct": round((target / S - 1) * 100, 1), "needed_vs_move": round(abs(target - S) / straddle, 2) if straddle else None,
+        "contract": {"type": "call" if up else "put", "strike": tc["strike"], "bid": tc.get("bid"), "ask": tc.get("ask"), "mid": round(mid, 2) if mid else None,
+                     "breakeven": round(tc["strike"] + mid, 2) if mid and up else round(tc["strike"] - mid, 2) if mid else None,
+                     "open_interest": int(tc.get("openInterest") or 0), "volume": int(tc.get("volume") or 0)},
+        "curve": pts, "note": "Risk-neutral odds from delayed option prices, not a forecast. Information only, not advice.",
+    }
