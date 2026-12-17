@@ -87,7 +87,16 @@ For the real to-do list (skips submitted work), make a token in Account → Sett
 Restart after editing config: `Restart-ScheduledTask`, or just `Stop-ScheduledTask VivaanDashboard; Start-ScheduledTask VivaanDashboard`.
 
 ## Settings page
-Header > sliders button > **Settings** (or open `/#settings`): paste your Carmen, Notion, Google, Reddit and alert details, press Save, then Test. It writes `config.toml`, which git ignores. Saved secrets are never shown again.
+Header > sliders button > **Settings** (or open `/#settings`). Everything someone else needs to make the dashboard theirs:
+- **About you**: your name and a line about you. The AI prompts (brief, news picks, email check, autopilot, Hermes) use these.
+- **Models**: your local model's address (any OpenAI-style server: Basalt, llama.cpp, LM Studio, Ollama) and key, an optional
+  cloud model (OpenAI, OpenRouter, Groq...) used only while the local one is off, and the Claude Code fallback. **Test** says
+  which one the dashboard would use. The Hermes bots use their own model setting in Hermes' `config.yaml`.
+- **Carmen, Notion, Google, Reddit and news, Alerts, Agent**: paste the details, Save, then Test.
+- **Portfolio**: upload a broker CSV, check what it found, then replace your positions. Robinhood's activity report
+  (Account > Reports and statements > Reports) is replayed into shares and average cost; other brokers' positions exports work too.
+
+It writes `config.toml` and `data/holdings.json`, which git ignores. Saved secrets are never shown again.
 
 ## Use it from the laptop
 The server only listens on 127.0.0.1, so nothing is exposed. Tunnel it:

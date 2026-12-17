@@ -19,6 +19,7 @@ This folder is Vivaan's personal dashboard. When he runs `claude` here, act as h
 README.md has the full repo map and how a request flows. One module per area, with its routes at the bottom of the same file. In short:
 - `agent/server.py` builds the FastAPI app and mounts each module's `router`; `agent/loops.py` runs the background loops (refreshes, minute alerts tick, `_history_loop` 15 min, decisions 5 min + `journal.check()`, autopilot)
 - `agent/sources.py` the data sources (`fetch_market`, `fetch_news`, `fetch_carmen`, `fetch_notion`, `calendar`, `gmail`), each returns a list of dicts; `agent/refresh.py` runs them in parallel, no LLM; `live_snapshot()` is what the page and the chat tools see
+- `[you] name/about` fill `{name}`/`{about}` in every AI prompt via `config.personal()`; never hardcode a person in a prompt. Models: `llm.pick()` = local `find()` else `[cloud]` (only when enabled), then `[ai] claude_fallback`
 - `agent/config.py` paths, config.toml, and the Settings page `#settings` (`components/settings/Settings.jsx`): add a field to `GROUPS` there and it shows up. Secrets are write-only; never add start_cmd/host/blocked_* there.
 - Autopilot `agent/autopilot.py` (`[autopilot] enabled/mode`): event-driven, no clock jobs. Refreshes `poke()` it; `sense()` turns changes into salient events once each (deadline vs effort, moves vs the stock's own volatility, breaking news really about your symbols, real-person email, notes, decisions, earnings, you're back via PC idle time or a page visit, market bell), `playbook()` rules + one local-model call pick actions from a fixed list (insight, idea, add_task, research, draft_reply, notify, arrange, brief, refresh; daily caps, Undo, never trades or sends). It replaces the routines, 2:30am research, Sunday review and early due reminders (`owns()`), and `pace()` stretches/shrinks refresh intervals. Card `components/today/Agent.jsx`, Today order via `Board order=` (pref `agentLayout`).
 - `agent/tasks.py` your own tasks (data/tasks.db) + `/api/tasks`; `agent/brief.py` the daily brief (`llm.small()`, small digest, skipped when nothing changed)
@@ -39,6 +40,7 @@ README.md has the full repo map and how a request flows. One module per area, wi
 
 ## Robinhood holdings
 - Portfolio card reads `data/holdings.json` (gitignored), priced live by yfinance.
+- Settings > Portfolio imports a broker CSV (`markets.parse_csv`, `/api/holdings/import`): Robinhood's activity report or any positions export. That's the default way to update it.
 - "Sync my Robinhood holdings": read-only via the Robinhood connector (get_accounts → get_equity_positions for the default individual account, get_portfolio for cash), then rewrite that file: `{synced_at, source:"Robinhood", account:"Individual ••last4", cash, positions:[{symbol, shares, avg_cost}]}`. Never place trades.
 
 ## Notion
