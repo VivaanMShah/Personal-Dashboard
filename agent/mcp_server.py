@@ -84,7 +84,7 @@ def get_tasks(args):
 
 @tool(
     "add_task",
-    "Add a task to Vivaan's task list (his Notion Tasks List).",
+    "Add a task to the user's task list (their Notion task list, or the local one).",
     {"title": arg("task title"), "due": arg("due as YYYY-MM-DDTHH:MM", optional=True)},
 )
 def add_task(args):
@@ -139,7 +139,7 @@ def get_calendar(args):
     )
 
 
-@tool("get_portfolio", "Vivaan's Robinhood holdings (shares, average cost, cash) with today's prices where known.")
+@tool("get_portfolio", "The user's brokerage holdings (shares, average cost, cash) with today's prices where known.")
 def get_portfolio(args):
     from .config import DATA
 
@@ -254,8 +254,8 @@ def search(query, snap, k=8, kinds=None):
 
 @tool(
     "search_dashboard",
-    "Search everything on Vivaan's dashboard (tasks, calendar, email, news, quotes, brief, holdings, ideas, alerts, "
-    "watchlists) and return the best matches. Use it for any question about his own stuff.",
+    "Search everything on the user's dashboard (tasks, calendar, email, news, quotes, brief, holdings, ideas, alerts, "
+    "watchlists) and return the best matches. Use it for any question about their own stuff.",
     {
         "query": arg("what to look for, in plain words"),
         "kind": arg(
@@ -294,7 +294,7 @@ def search_history(args):
 
 @tool(
     "get_decisions",
-    "Open items in Vivaan's decision inbox (emails to answer, overdue tasks, paper ideas to review, theses to write, "
+    "Open items in the user's decision inbox (emails to answer, overdue tasks, paper ideas to review, theses to write, "
     "dashboard changes to approve). He decides them himself on the dashboard or via the links.",
 )
 def get_decisions(args):
@@ -311,8 +311,8 @@ def get_decisions(args):
 
 @tool(
     "get_journal",
-    "Vivaan's investing journal: why he holds each position, what would make him sell, conviction, and how each "
-    "thesis has done vs the S&P 500 since he wrote it.",
+    "The user's investing journal: why they hold each position, what would make them sell, conviction, and how each "
+    "thesis has done vs the S&P 500 since they wrote it.",
 )
 def get_journal(args):
     from . import journal
@@ -336,7 +336,7 @@ def get_journal(args):
 
 @tool(
     "add_alert",
-    "Set a stock alert for Vivaan: notify him when a symbol goes above/below a price, or moves a % in a day. Use for "
+    "Set a stock alert for the user: notify them when a symbol goes above/below a price, or moves a % in a day. Use for "
     "requests like 'tell me if NVDA drops 5%' (move_pct=5, direction=down) or 'alert me if SOFI hits 20' (above=20).",
     {
         "symbol": arg("ticker, e.g. NVDA"),
@@ -344,7 +344,7 @@ def get_journal(args):
         "below": arg("price level to alert below", optional=True, type_="number"),
         "move_pct": arg("alert when the day's move reaches this %", optional=True, type_="number"),
         "direction": arg("for move_pct: up, down or either (default)", optional=True),
-        "note": arg("why he wants it (shown in the alert)", optional=True),
+        "note": arg("why they want it (shown in the alert)", optional=True),
     },
 )
 def add_alert(args):
@@ -362,14 +362,14 @@ def add_alert(args):
             return "say above, below or move_pct"
     except ValueError as e:
         return f"couldn't do that: {e}"
-    return f"alert #{a['id']} set: {alerts.describe(a)} (fires once, on his phone and PC)"
+    return f"alert #{a['id']} set: {alerts.describe(a)} (fires once, on their phone and PC)"
 
 
 @tool(
     "add_reminder",
-    "Remind Vivaan of something at a date and time (phone + PC notification).",
+    "Remind the user of something at a date and time (phone + PC notification).",
     {
-        "title": arg("what to remind him of"),
+        "title": arg("what to remind them of"),
         "at": arg("when, as YYYY-MM-DDTHH:MM local time"),
         "note": arg("extra detail", optional=True),
     },
@@ -384,7 +384,7 @@ def add_reminder(args):
     return f"reminder #{a['id']} set: {alerts.describe(a)}"
 
 
-@tool("list_alerts", "Alerts and reminders Vivaan has set (and which already fired).")
+@tool("list_alerts", "Alerts and reminders the user has set (and which already fired).")
 def list_alerts(args):
     from . import alerts
 
@@ -397,7 +397,7 @@ def list_alerts(args):
     )
 
 
-@tool("delete_alert", "Delete one of Vivaan's alerts or reminders by id.", {"id": arg("alert id", type_="integer")})
+@tool("delete_alert", "Delete one of the user's alerts or reminders by id.", {"id": arg("alert id", type_="integer")})
 def delete_alert(args):
     from . import alerts
 
@@ -456,8 +456,8 @@ def get_trade_ideas(args):
 @tool(
     "discover_stocks",
     "Stocks from the WHOLE US market (Yahoo's market-wide screens: undervalued growth, undervalued large caps, growth "
-    "tech, most active, big movers), scored, with why each showed up. Use it to find trade ideas outside Vivaan's "
-    "holdings and watchlist; names he already has are marked. Cached 3h.",
+    "tech, most active, big movers), scored, with why each showed up. Use it to find trade ideas outside the user's "
+    "holdings and watchlist; names they already have are marked. Cached 3h.",
     {"limit": arg("how many (default 20, max 40)", optional=True, type_="number")},
 )
 def discover_stocks(args):
@@ -472,7 +472,7 @@ def discover_stocks(args):
 
 @tool(
     "get_events",
-    "Upcoming earnings, ex-dividend dates and Fed meetings for Vivaan's stocks.",
+    "Upcoming earnings, ex-dividend dates and Fed meetings for the user's stocks.",
     {"days": arg("how many days ahead (default 30)", optional=True, type_="integer")},
 )
 def get_events(args):
@@ -491,7 +491,7 @@ def get_events(args):
 
 @tool(
     "get_filings",
-    "Recent SEC filings (8-K, 10-Q, insider trades...) for Vivaan's stocks.",
+    "Recent SEC filings (8-K, 10-Q, insider trades...) for the user's stocks.",
     {"symbol": arg("only this ticker", optional=True)},
 )
 def get_filings(args):
@@ -507,7 +507,7 @@ def get_filings(args):
 
 @tool(
     "get_screens",
-    "Today's unusual moves in Vivaan's holdings and watchlist: volume spikes, 52-week highs/lows, gaps, RSI extremes.",
+    "Today's unusual moves in the user's holdings and watchlist: volume spikes, 52-week highs/lows, gaps, RSI extremes.",
 )
 def get_screens(args):
     from .invest import market
@@ -534,7 +534,7 @@ def get_risk(args):
 
 @tool(
     "get_stock_news",
-    "Recent breaking stories that mention Vivaan's holdings or watchlist, with why they matter.",
+    "Recent breaking stories that mention the user's holdings or watchlist, with why they matter.",
     {"symbol": arg("only this ticker", optional=True)},
 )
 def get_stock_news(args):
@@ -547,14 +547,14 @@ def get_stock_news(args):
         "\n".join(
             f"- [{', '.join(i['tickers'])}] {i['title']} ({i.get('found')}) — {i.get('why') or ''}" for i in rows[:20]
         )
-        or "no recent stories about his stocks"
+        or "no recent stories about their stocks"
     )
 
 
 @tool(
     "propose_dashboard_change",
     "Ask for a change to the dashboard itself (a new card, a tweak, a fix). It's built in a sandbox copy by the code "
-    "agent; Vivaan gets a preview link and Apply/Reject in #alerts. Nothing changes until he taps Apply.",
+    "agent; the user gets a preview link and Apply/Reject in #alerts. Nothing changes until they tap Apply.",
     {"request": arg("the change, described in a few sentences")},
 )
 def propose_dashboard_change(args):
@@ -600,7 +600,7 @@ def handle(msg, tools):
             "protocolVersion": params.get("protocolVersion") or PROTOCOL,
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "dashboard", "version": "1"},
-            "instructions": "Vivaan's personal dashboard: his tasks, calendar, email, market quotes, portfolio, news "
+            "instructions": "The user's personal dashboard: their tasks, calendar, email, market quotes, portfolio, news "
             "and brief. Put a date on market or news info.",
         }
     elif method == "ping":

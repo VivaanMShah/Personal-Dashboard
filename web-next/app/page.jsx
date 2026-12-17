@@ -8,6 +8,7 @@ import Power from "@/components/shared/Power";
 import Settings from "@/components/settings/Settings";
 import Markets from "@/components/markets/Markets";
 import { PrefsProvider, TABS as ALL_TABS, usePrefs } from "@/components/shared/prefs";
+import { useName } from "@/components/shared/ui";
 // Markets keeps the key "heatmap" so old #heatmap?t=NVDA links keep working
 
 // Tab icons for the phone's bottom bar (desktop shows the labels only).
@@ -34,6 +35,7 @@ const ICON = {
 function Header({ tabs, onCustomize, onSearch }) {
   const { prefs } = usePrefs();
   const [now, setNow] = useState(null);
+  const name = useName();
   useEffect(() => {
     setNow(new Date());
     const t = setInterval(() => setNow(new Date()), prefs.seconds ? 1000 : 15000);
@@ -43,13 +45,13 @@ function Header({ tabs, onCustomize, onSearch }) {
   const greet = h < 4 ? "Up late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
   return (
     <header className="top">
-      <span className="logo">{(prefs.name || "J")[0].toUpperCase()}</span>
+      <span className="logo">{(name || "D")[0].toUpperCase()}</span>
       <div>
         <div className="hi">
           {greet}
-          {prefs.name ? (
+          {name ? (
             <>
-              , <em>{prefs.name}</em>
+              , <em>{name}</em>
             </>
           ) : null}
         </div>

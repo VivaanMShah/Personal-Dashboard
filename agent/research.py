@@ -275,9 +275,9 @@ def stream_brief(ctx: dict, cfg=None):
     from .config import load
 
     cfg = cfg or load()
-    found = llm.find(cfg)
+    found = llm.pick(cfg)
     if not found:
-        yield "error", "The local model is off. Start it in the Chat tab, or use Deep research (Hermes) once it's on."
+        yield "error", "No model is on. Start the local one in the Chat tab, or add a cloud model in Settings."
         return
     client = llm.client(cfg, timeout=180)
     msgs = [

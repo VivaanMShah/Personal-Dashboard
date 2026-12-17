@@ -63,6 +63,11 @@ world_feeds = [
   "https://www.aljazeera.com/xml/rss/all.xml",
 ]
 
+[you]
+# Who the dashboard works for. The AI uses these in its prompts (brief, news, email check, autopilot, Hermes).
+name = ""
+about = ""   # one line, like "engineering student who invests and follows tech news"
+
 [basalt]
 # Basalt (local Qwen 4 server). Used first whenever it's running; the Chat tab's Start button runs start_cmd.
 url = "http://127.0.0.1:8081"
@@ -124,10 +129,10 @@ kind = "market"
 enabled = true
 reddit_client_id = ""
 reddit_client_secret = ""
-subreddits = ["wallstreetbets", "stocks", "news", "worldnews", "OSU"]
+subreddits = ["stocks", "news", "worldnews", "technology", "science"]
 # Google News sections read every round (TOP = front page). Mixed lane by lane so one round covers all of them.
 sections = ["TOP", "WORLD", "NATION", "TECHNOLOGY", "SCIENCE", "HEALTH", "BUSINESS", "SPORTS"]
-topics = ["markets", "Nvidia", "AI", "the Fed", "tariffs", "Ohio State"]   # extra searches, plus the stocks you hold
+topics = ["markets", "AI", "the Fed"]   # extra searches, plus the stocks you hold
 min_upvotes = 20        # Reddit posts below this wait for the next round
 keep_at = 6             # final score (0-10) to show in the tab (model score + rules, see agent/breaking.py score())
 confirm_at = 7          # score that triggers a Google News check
@@ -148,9 +153,17 @@ research_at = "02:30"   #   daily: research on your biggest mover (or the next h
 review_at = "sun 18:00" #   weekly review
 earnings_jobs = true    #   preview the evening before a holding reports, recap the morning after
 
+[cloud]
+# Optional cloud model, used only when the local model is off and enabled = true. Any OpenAI-style API works
+# (OpenAI, OpenRouter, Groq...). Costs money per call. The Settings page can fill this in.
+enabled = false
+url = ""      # like https://api.openai.com/v1
+api_key = ""
+model = ""
+
 [ai]
 # Brief, ideas, email check, the Today ask box and breaking-news scoring all run on your local model.
-# true = use Claude Haiku when the local model is off. false = skip and keep the last result (no Claude spend).
+# true = use Claude Haiku (`claude -p`) when no local or cloud model is up. false = skip and keep the last result (no Claude spend).
 claude_fallback = false
 
 [focus]

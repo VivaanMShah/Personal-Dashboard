@@ -143,6 +143,92 @@ function Google({ setup, reload }) {
   );
 }
 
+// Settings > Portfolio: upload a broker CSV, see what it found, then replace your positions with it.
+function Portfolio() {
+  const [file, setFile] = useState(null);
+  const [found, setFound] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const send = async (text, save) => {
+    setBusy(true);
+    try {
+      const r = await api("/api/holdings/import", "POST", { csv: text, save });
+      setFound(r);
+      setMsg(
+        save
+          ? { ok: true, message: `Saved ${r.positions.length} positions. The Portfolio card shows them now.` }
+          : null,
+      );
+    } catch (e) {
+      setFound(null);
+      setMsg({ ok: false, message: e.message });
+    }
+    setBusy(false);
+  };
+  const pick = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    const text = await f.text();
+    setFile({ name: f.name, text });
+    send(text, false);
+  };
+  return (
+    <div className="card st-card">
+      <div className="st-head">
+        <h2>Portfolio</h2>
+      </div>
+      <div className="st-hint">
+        Your positions, priced live on the Markets tab. Nothing here can trade. You can also edit them by hand on the
+        Portfolio card.
+      </div>
+      <div className="st-field">
+        <label className="btn sm">
+          {file ? "Choose another file" : "Upload a CSV"}
+          <input type="file" accept=".csv,text/csv" hidden onChange={pick} />
+        </label>
+        <div className="st-hint">
+          Robinhood: Account &gt; Reports and statements &gt; Reports, download the activity CSV (all time). Other
+          brokers: export your positions as CSV.
+        </div>
+      </div>
+      {found && (
+        <div className="st-field">
+          <div className="st-hint">
+            {file?.name}: {found.kind}, {found.positions.length} open position{found.positions.length === 1 ? "" : "s"}
+          </div>
+          <div className="st-hint">
+            {found.positions
+              .slice(0, 12)
+              .map(
+                (p) => `${p.symbol} ${+p.shares.toFixed(4)}${p.avg_cost != null ? ` @ ${p.avg_cost.toFixed(2)}` : ""}`,
+              )
+              .join(" · ")}
+            {found.positions.length > 12 ? " …" : ""}
+          </div>
+        </div>
+      )}
+      <div className="st-foot">
+        <button
+          type="button"
+          className="btn acc"
+          disabled={!found || found.saved || busy}
+          onClick={() => send(file.text, true)}
+        >
+          {busy ? "Working…" : "Replace my positions"}
+        </button>
+        {msg && (
+          <span className={msg.ok ? "st-good" : "st-bad"} role="status">
+            {msg.message}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const TESTS = ["carmen", "notion", "google", "models"];
+
 export default function Settings({ onCustomize }) {
   const [groups, setGroups] = useState(null);
   const [setup, setSetup] = useState(null);
@@ -205,7 +291,11 @@ export default function Settings({ onCustomize }) {
       setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !ch.some((f) => id(f) === k))));
       setNote((n) => ({ ...n, [g.id]: { ok: true, message: "Saved" } }));
       reload();
-      if (["carmen", "notion"].includes(g.id) && ch.some((f) => f.kind === "secret" && draft[id(f)])) await test(g);
+      if (
+        g.id === "models" ||
+        (["carmen", "notion"].includes(g.id) && ch.some((f) => f.kind === "secret" && draft[id(f)]))
+      )
+        await test(g);
     } catch (e) {
       const f = g.fields.find((x) => e.message.startsWith(x.key + ": "));
       setNote((n) => ({
@@ -222,7 +312,13 @@ export default function Settings({ onCustomize }) {
         <div className="card">{note.all ? note.all.message : "Loading…"}</div>
       </div>
     );
-  const on = { carmen: setup?.carmen, notion: setup?.notion, google: setup?.google };
+  const on = {
+    carmen: setup?.carmen,
+    notion: setup?.notion,
+    google: setup?.google,
+    models: setup?.model || setup?.cloud,
+  };
+  const label = { models: setup?.model ? "Local model up" : setup?.cloud ? "Using cloud model" : "No model on" };
   return (
     <div className="st-page">
       <div className="st-top">
@@ -255,7 +351,7 @@ export default function Settings({ onCustomize }) {
                     <span className="st-state st-bad">Sign-in expired</span>
                   ) : (
                     <span className={`st-state ${on[g.id] ? "on" : ""}`}>
-                      {on[g.id] ? "Connected" : "Not connected"}
+                      {label[g.id] || (on[g.id] ? "Connected" : "Not connected")}
                     </span>
                   ))}
               </div>
@@ -268,8 +364,13 @@ export default function Settings({ onCustomize }) {
                 <button type="submit" className="btn acc" disabled={!n || !!busy}>
                   {busy === g.id ? "Working…" : "Save"}
                 </button>
-                {g.id in on && (
-                  <button type="button" className="btn" disabled={!!busy || n > 0 || !on[g.id]} onClick={() => test(g)}>
+                {TESTS.includes(g.id) && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!!busy || n > 0 || (g.id !== "models" && !on[g.id])}
+                    onClick={() => test(g)}
+                  >
                     Test
                   </button>
                 )}
@@ -290,6 +391,7 @@ export default function Settings({ onCustomize }) {
             </form>
           );
         })}
+        <Portfolio />
       </div>
     </div>
   );

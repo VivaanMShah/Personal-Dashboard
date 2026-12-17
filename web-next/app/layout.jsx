@@ -3,7 +3,7 @@ import "./theme.css";
 
 export const metadata = {
   title: "Dashboard",
-  description: "Vivaan's dashboard and PC agent",
+  description: "Personal dashboard and PC agent",
   manifest: "manifest.webmanifest", // relative: works under a proxy prefix
   icons: { icon: "icon.svg", apple: "apple-touch-icon.png" },
   // Add to Home Screen on iPhone: opens full screen with the "Dash" name (needs the safe-area padding in theme.css)

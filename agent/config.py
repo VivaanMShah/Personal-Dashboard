@@ -110,6 +110,53 @@ def set_value(section: str, key: str, value) -> None:
 # kinds: secret, text, url, number:min:max, bool, list, choice:a|b|c
 GROUPS = [
     (
+        "you",
+        "About you",
+        "The AI uses this to decide what matters to you.",
+        [
+            ("you", "name", "Your name", "text", "Shown in the greeting and used by the AI"),
+            (
+                "you",
+                "about",
+                "A line about you",
+                "text",
+                "Like: engineering student at Ohio State who invests and follows tech and space news",
+            ),
+        ],
+    ),
+    (
+        "models",
+        "Models",
+        "The AI behind the brief, ideas, email check, news scoring and autopilot.",
+        [
+            (
+                "basalt",
+                "url",
+                "Local model address",
+                "url",
+                "Any OpenAI-style server: Basalt, llama.cpp, LM Studio (http://127.0.0.1:1234), Ollama (http://127.0.0.1:11434)",
+            ),
+            ("basalt", "api_key", "Local model key", "secret", "Only if your server asks for one"),
+            ("cloud", "enabled", "Use a cloud model when the local one is off", "bool", "Costs money per call"),
+            (
+                "cloud",
+                "url",
+                "Cloud model address",
+                "url",
+                "OpenAI-style base URL, like https://api.openai.com/v1 or https://openrouter.ai/api/v1",
+            ),
+            ("cloud", "api_key", "Cloud model key", "secret", "From your provider's dashboard"),
+            ("cloud", "model", "Cloud model name", "text", "Like gpt-5-mini or anthropic/claude-haiku-4.5"),
+            (
+                "ai",
+                "claude_fallback",
+                "Use Claude Code when no model is up",
+                "bool",
+                "Runs `claude -p` on this PC. Costs money. Off = skip until a model is back",
+            ),
+        ],
+    ),
+    (
         "carmen",
         "Carmen",
         "Assignments and due dates.",
@@ -216,13 +263,6 @@ GROUPS = [
             ),
             ("brief", "enabled", "Daily brief", "bool", ""),
             (
-                "ai",
-                "claude_fallback",
-                "Use Claude when the local model is off",
-                "bool",
-                "Costs money. Off = skip until the model is back",
-            ),
-            (
                 "invest",
                 "sec_user_agent",
                 "SEC contact",
@@ -233,7 +273,12 @@ GROUPS = [
     ),
 ]
 FIELDS = {(s, k): kind for _, _, _, fs in GROUPS for s, k, _, kind, _ in fs}
-DEFAULTS = {("autopilot", "enabled"): False, ("autopilot", "mode"): "act", ("ai", "claude_fallback"): False}
+DEFAULTS = {
+    ("autopilot", "enabled"): False,
+    ("autopilot", "mode"): "act",
+    ("ai", "claude_fallback"): False,
+    ("cloud", "enabled"): False,
+}
 
 
 def view(cfg: dict) -> list:
@@ -283,7 +328,9 @@ def clean(section: str, key: str, value):
     if kind == "hours" and v and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d", v):
         raise ValueError("Write it like 23:30-07:30")
     if kind == "url" and v and not re.fullmatch(r"https?://[^\s/]+\S*", v):
-        raise ValueError("Must start with https://")
+        raise ValueError("Must start with http:// or https://")
+    if (section, key) == ("cloud", "url") and v and not v.startswith("https://"):
+        raise ValueError("A cloud model needs https://, so your key isn't sent in the clear")
     if (section, key) == ("carmen", "ics_url") and v:
         v = re.sub(r"^webcal://", "https://", v)
         if not re.fullmatch(r"https://\S+\.ics(\?\S*)?", v):
@@ -309,12 +356,46 @@ def save(changes: list) -> None:
     set_values(todo)
 
 
+def _test_models(cfg: dict) -> dict:
+    """Ask each configured model server which models it has. Says which one the dashboard would use."""
+    from . import llm
+
+    found = llm.find(cfg, fresh=True)
+    parts = [f"Local: {found['label']} is up" if found else "Local: nothing answers at that address"]
+    c = cfg.get("cloud", {})
+    if c.get("url"):
+        ms = llm._models(re.sub(r"/v1/?$", "", c["url"].rstrip("/")), c.get("api_key"), timeout=8)
+        if ms is None:
+            parts.append("Cloud: refused or unreachable, check the address and key")
+        elif c.get("model") and c["model"] not in {m for m, _ in ms}:
+            parts.append(f"Cloud: connected, but it has no model called {c['model']}")
+        else:
+            parts.append("Cloud: connected" + ("" if c.get("enabled") else " (switched off)"))
+    return {"ok": bool(found or (c.get("enabled") and llm.cloud(cfg))), "message": ". ".join(parts)}
+
+
+def me(cfg: dict | None = None) -> dict:
+    """{"name", "about"} from [you], for prompts. Braces are dropped so a prompt's .format() can't trip on them."""
+    y = (cfg if cfg is not None else load()).get("you", {})
+    name = re.sub(r"[{}]", "", str(y.get("name") or "")).strip() or "the user"
+    about = re.sub(r"[{}]", "", str(y.get("about") or "")).strip() or "no details given"
+    return {"name": name, "about": about}
+
+
+def personal(text: str, cfg: dict | None = None) -> str:
+    """Fill {name} and {about} in a prompt. Other {fields} are left for .format()."""
+    m = me(cfg)
+    return text.replace("{name}", m["name"]).replace("{about}", m["about"])
+
+
 def test(what: str, cfg: dict) -> dict:
     """Really fetch from a source. Errors are put in plain words, since the raw ones can contain the private link."""
     import requests
 
     from . import sources
 
+    if what == "models":
+        return _test_models(cfg)
     run = {"carmen": sources.fetch_carmen, "notion": sources.fetch_notion, "google": sources.calendar}.get(what)
     if not run:
         raise ValueError("Nothing to test there")
@@ -383,6 +464,7 @@ def test_connection(what: str):
 @router.get("/api/setup")
 def setup():
     """Which sources are connected (booleans only, never the values)."""
+    from . import llm
     from .sources import EXPIRED, TOKEN
 
     cfg = load()
@@ -397,6 +479,9 @@ def setup():
         "carmen": bool(cfg["carmen"].get("ics_url") or cfg["carmen"].get("api_token")),
         "notion": bool(cfg["notion"].get("token") and cfg["notion"].get("database_id")),
         "google_auth": loops.STATUS["google_auth"],
+        "name": (cfg.get("you", {}).get("name") or "").strip(),
+        "model": bool(llm.find(cfg)),
+        "cloud": bool(llm.cloud(cfg)),
     }
 
 

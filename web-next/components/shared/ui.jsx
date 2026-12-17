@@ -1,6 +1,8 @@
 "use client";
+// useName(): your name from Settings > About you.
 // Phone helpers: usePhone(), <Peek> (long cards show a preview with "Show all") and <JumpBar> (section chips).
 import { useEffect, useRef, useState } from "react";
+import { api } from "./api";
 
 export function usePhone() {
   const [phone, setPhone] = useState(false);
@@ -85,4 +87,18 @@ export function JumpBar({ items }) {
       ))}
     </nav>
   );
+}
+
+export function useName() {
+  const [name, setName] = useState("");
+  useEffect(() => {
+    const get = () =>
+      api("/api/setup")
+        .then((r) => setName(r.name || ""))
+        .catch(() => {});
+    get();
+    addEventListener("hashchange", get); // picks up a change made on the Settings page
+    return () => removeEventListener("hashchange", get);
+  }, []);
+  return name;
 }

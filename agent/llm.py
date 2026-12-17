@@ -1,9 +1,10 @@
 """Everything that talks to a language model.
 
-The dashboard runs on your local model (Basalt). find() works out which server is up, LocalLLM is the streaming
-chat client, and small() is the single door for the little background jobs (brief, ideas, email check, ask box,
-breaking-news scoring). When the model is off those jobs are skipped, unless [ai] claude_fallback is on, in which
-case they go to `claude -p`. Also here: starting and stopping the model from the page, and a short summary of its
+The dashboard runs on your local model (Basalt or any OpenAI-style server). find() works out which local server is
+up, pick() falls back to the cloud model in [cloud] when you switched one on, LocalLLM is the streaming chat client,
+and small() is the single door for the little background jobs (brief, ideas, email check, ask box, breaking-news
+scoring). With no model at all those jobs are skipped, unless [ai] claude_fallback is on, in which case they go to
+`claude -p`. Also here: starting and stopping the model from the page, and a short summary of its
 speed and GPU use for the Chat tab.
 """
 
@@ -100,12 +101,26 @@ def find(cfg, fresh=False):
     return val
 
 
+def cloud(cfg):
+    """The cloud model from [cloud], when it's switched on and filled in. Not probed: a bad key shows up as an error."""
+    c = cfg.get("cloud", {})
+    if not (c.get("enabled") and c.get("url") and c.get("model")):
+        return None
+    return {"kind": "cloud", "url": c["url"], "api_key": c.get("api_key", ""), "model": c["model"], "label": c["model"]}
+
+
+def pick(cfg):
+    """The model to use right now: your local one if it's up, else the cloud one if you switched it on."""
+    return find(cfg) or cloud(cfg)
+
+
 def client(cfg, timeout=300):
-    """A ready LocalLLM client for the model find() picks, or None when no model is running."""
-    f = find(cfg)
+    """A ready LocalLLM client for the model pick() chooses, or None when there's none."""
+    f = pick(cfg)
     if not f:
         return None
-    return LocalLLM(f["url"], f["model"], timeout=timeout, api_key=f["api_key"])
+    temp = None if f["kind"] == "cloud" else 0.3
+    return LocalLLM(f["url"], f["model"], timeout=timeout, api_key=f["api_key"], temperature=temp)
 
 
 # --- Chat client ---
@@ -163,12 +178,15 @@ class _ThinkSplitter:
 class LocalLLM:
     """Talks to one model server. chat() streams; complete() just returns the final message."""
 
-    def __init__(self, url: str, model: str | None = None, timeout: int = 300, api_key: str | None = None):
+    def __init__(
+        self, url: str, model: str | None = None, timeout: int = 300, api_key: str | None = None, temperature=0.3
+    ):
         if not url:
             raise LLMError("Set [basalt] url in config.toml (e.g. http://127.0.0.1:8081)")
         self.url = re.sub(r"/v1/?$", "", url.rstrip("/"))  # accept base url or .../v1
         self.model = model
         self.timeout = timeout
+        self.temperature = temperature  # None = the server's default (some cloud models only allow theirs)
         if api_key is None:
             api_key = load().get("strata", {}).get("api_key", "")  # only set in old Strata setups
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -198,7 +216,9 @@ class LocalLLM:
         return [m["id"] for m in self.model_info()]
 
     def chat(self, messages, tools=None, cancel=None):
-        body = {"messages": messages, "stream": True, "temperature": 0.3, "stream_options": {"include_usage": True}}
+        body = {"messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
         if self.model:
             body["model"] = self.model
         if tools:
@@ -363,12 +383,12 @@ def run(exe, model, prompt, system=DEFAULT_SYSTEM):
 
 # --- Small jobs ---
 class LocalOff(RuntimeError):
-    """No local model is running (and Claude fallback is off)."""
+    """No model is available (local off, no cloud model, Claude fallback off)."""
 
 
 def small(prompt, cfg, system=None, timeout=180):
     """(text, label). label is who wrote it, e.g. "Qwen4-35B-A3B" or "Claude Haiku"."""
-    found = find(cfg)
+    found = pick(cfg)
     if found:
         llm = client(cfg, timeout=timeout)
         msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]

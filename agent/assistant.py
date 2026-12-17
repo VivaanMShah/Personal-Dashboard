@@ -14,34 +14,35 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import brief, llm, refresh, tasks
+from . import brief, config, llm, refresh, tasks
 from .config import DATA, load
 from .llm import json_list
 
 SUGGEST_FILE = DATA / "suggestions.json"
 
-RULES = """You can change Vivaan's OWN task list (tasks tagged "mine #id"). Carmen/Notion/calendar items are read-only,
+RULES = """You can change {name}'s OWN task list (tasks tagged "mine #id"). Carmen/Notion/calendar items are read-only,
 but you may add a "mine" task that helps with them (e.g. "Start HW 5 draft").
 To act, end your reply with a line `ACTIONS:` followed by a JSON list on one line. Allowed:
 {"type":"add_task","title":"...","due":"YYYY-MM-DDTHH:MM" or null,"priority":1 or 2}
 {"type":"complete_task","id":N}
 {"type":"reschedule","id":N,"due":"YYYY-MM-DDTHH:MM"}
-Only act when he asks you to do something (add, plan, break down, move, finish). For plain questions, no ACTIONS line."""
+Only act when they ask you to do something (add, plan, break down, move, finish). For plain questions, no ACTIONS line."""
 
 ASK_SYSTEM = (
-    "You are Vivaan's personal assistant living in his dashboard. You see his tasks, deadlines, calendar, "
+    "You are {name}'s personal assistant living in their dashboard (about them: {about}). You see their tasks, "
+    "deadlines, calendar, "
     "email, markets and news. Be short, warm and direct. Plain text, no markdown headers. "
     "Put a date on any market or news info.\n\n" + RULES
 )
 
-SUGGEST_PROMPT = """It is {now}. Look at Vivaan's dashboard and give 3 to 5 ideas that would help him right now:
+SUGGEST_PROMPT = """It is {now}. Look at {name}'s dashboard and give 3 to 5 ideas that would help them right now:
 what to do next, things about to slip, work worth splitting up, a smarter order for the week, or a habit to improve.
 Return ONLY a JSON list. Each item:
 {{"title": "2 to 5 words", "text": "one short sentence with the why (name the task and the day/time)",
   "kind": "next" | "plan" | "risk" | "habit" | "market", "action": <one allowed action or null>}}
 kind: next = do this now, plan = schedule or split work, risk = something about to slip, habit = a better routine,
-market = only if a market move matters to him.
-At least 3 items MUST include an action he can accept with one click, usually an add_task that
+market = only if a market move matters to them.
+At least 3 items MUST include an action they can accept with one click, usually an add_task that
 creates a concrete step with a sensible due time before the real deadline (e.g. "Start EWA 10 draft", due tomorrow 4pm).
 
 {rules}
@@ -64,7 +65,7 @@ def _parse(text):
 
 
 def add_task(title, due=None, priority=2):
-    """New tasks go to Notion when it's connected (that's where Vivaan keeps them), else the local list.
+    """New tasks go to Notion when it's connected (that's where you keep them), else the local list.
     Returns where it went: "notion" or "mine"."""
     cfg = load()
     n = cfg.get("notion", {})
@@ -105,7 +106,7 @@ def ask(question, snap, history, cfg):
     prompt = (
         f"It is {now}.\n\nDASHBOARD DATA:\n{brief.digest(snap)}\n\nCONVERSATION SO FAR:\n{past}\n\nuser: {question}"
     )
-    reply, actions = _parse(llm.small(prompt, cfg, system=ASK_SYSTEM)[0])
+    reply, actions = _parse(llm.small(prompt, cfg, system=config.personal(ASK_SYSTEM, cfg))[0])
     done = []
     for a in actions:
         try:
@@ -179,8 +180,10 @@ def suggestions(snap, cfg, force=False, engine=None):
             return cached
     except Exception:
         cached = None
-    prompt = SUGGEST_PROMPT.format(
-        now=datetime.now().strftime("%a %b %d %Y, %I:%M %p"), rules=RULES, digest=brief.digest(snap)
+    prompt = config.personal(SUGGEST_PROMPT, cfg).format(
+        now=datetime.now().strftime("%a %b %d %Y, %I:%M %p"),
+        rules=config.personal(RULES, cfg),
+        digest=brief.digest(snap),
     )
     items, source, note = [], None, ""
     if engine != "claude":

@@ -12,11 +12,11 @@ import re
 import threading
 import time
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from . import refresh, sources
-from .config import DATA, load
+from .config import DATA, load, own_page
 
 # --- Ticker lists ---
 LISTS_FILE = DATA / "market_lists.json"
@@ -157,6 +157,119 @@ def save_positions(positions, source="Manual") -> dict:
     return d
 
 
+def _number(v) -> float | None:
+    """'$1,234.50', '(12.5)', '3S' -> a float, or None."""
+    s = str(v or "").strip()
+    neg = s.startswith("(") and s.endswith(")")
+    s = re.sub(r"[^0-9.\-]", "", s)
+    try:
+        n = float(s)
+    except ValueError:
+        return None
+    return -n if neg else n
+
+
+def _col(header: list[str], *names) -> int | None:
+    """Index of the first column whose name contains one of `names` (case and spacing ignored)."""
+    norm = [re.sub(r"[^a-z]", "", h.lower()) for h in header]
+    for want in names:
+        for i, h in enumerate(norm):
+            if want in h:
+                return i
+    return None
+
+
+def parse_csv(text: str) -> tuple[list[dict], str]:
+    """(positions, what it was) from a broker CSV. Two kinds are understood:
+
+    a positions list   a Symbol column, a Quantity/Shares column and, optionally, an average cost column
+                       (exports from Fidelity, Schwab, Vanguard, E*Trade, a spreadsheet you made...)
+    Robinhood activity Robinhood > Account > Reports and statements > Reports: the CSV of every trade. Buys and sells are
+                       replayed oldest first to get today's shares and average cost; stock splits add shares.
+    Raises ValueError with a plain message when it's neither."""
+    import csv
+    import io
+
+    rows = [r for r in csv.reader(io.StringIO(text.lstrip("\ufeff"))) if any(c.strip() for c in r)]
+    if not rows:
+        raise ValueError("That file is empty")
+    head = rows[0]
+    code, inst = _col(head, "transcode"), _col(head, "instrument")
+    if code is not None and inst is not None:
+        qty, price, when = _col(head, "quantity"), _col(head, "price"), _col(head, "activitydate")
+        if qty is None or price is None:
+            raise ValueError("This looks like a Robinhood report but has no Quantity or Price column")
+
+        def day(r):
+            from datetime import datetime
+
+            try:
+                return datetime.strptime(r[when].strip(), "%m/%d/%Y")
+            except (TypeError, ValueError, IndexError):
+                return datetime.min
+
+        trades = [r for r in rows[1:] if len(r) > max(code, inst, qty, price) and r[inst].strip()]
+        book: dict[str, list[float]] = {}  # symbol -> [shares, total cost]
+        for r in sorted(trades, key=day):  # Robinhood lists newest first
+            sym, kind, q, p = r[inst].strip().upper(), r[code].strip().upper(), _number(r[qty]), _number(r[price])
+            if not q:
+                continue
+            s = book.setdefault(sym, [0.0, 0.0])
+            if kind == "BUY" and p is not None:
+                s[0] += q
+                s[1] += q * p
+            elif kind == "SELL" and s[0] > 0:
+                avg = s[1] / s[0]
+                s[0] = max(0.0, s[0] - q)
+                s[1] = avg * s[0]
+            elif kind in ("SPL", "SPR"):  # split: extra shares at no cost
+                s[0] += q
+        pos = [
+            {"symbol": k, "shares": round(v[0], 6), "avg_cost": round(v[1] / v[0], 4)}
+            for k, v in book.items()
+            if v[0] > 1e-6
+        ]
+        return validate_holdings(pos), "Robinhood activity report"
+    sym = _col(head, "symbol", "ticker")
+    qty = _col(head, "quantity", "shares", "qty")
+    if sym is None or qty is None:
+        raise ValueError(
+            "Couldn't find a Symbol and a Quantity column. Export positions, or Robinhood's activity report"
+        )
+    avg = _col(head, "averagecost", "avgcost", "averageprice", "avgprice", "costpershare", "costshare", "averagebuy")
+    total = None if avg is not None else _col(head, "costbasistotal", "totalcost", "costbasis")
+    pos = []
+    for r in rows[1:]:
+        if len(r) <= max(sym, qty):
+            continue
+        q = _number(r[qty])
+        if not q or not r[sym].strip():
+            continue
+        cost = _number(r[avg]) if avg is not None and avg < len(r) else None
+        if cost is None and total is not None and total < len(r) and _number(r[total]) is not None:
+            cost = _number(r[total]) / q
+        pos.append({"symbol": r[sym].strip().upper(), "shares": q, "avg_cost": cost})
+    return validate_holdings(pos), "positions list"
+
+
+def import_csv(text: str, save: bool) -> dict:
+    """Parse a broker CSV; with save=True it replaces your positions (cash and account are kept)."""
+    from datetime import datetime
+
+    pos, kind = parse_csv(text)
+    if not pos:
+        raise ValueError("No open positions found in that file")
+    if save:
+        d = load_holdings()
+        d.update(
+            positions=pos,
+            source="Robinhood (CSV)" if kind.startswith("Robinhood") else "CSV import",
+            synced_at=datetime.now().isoformat(timespec="seconds"),
+        )
+        HOLDINGS_FILE.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    return {"kind": kind, "positions": pos, "saved": save}
+
+
 def _quotes(symbols, fetch):
     key = tuple(sorted(symbols))
     with _holdings_lock:
@@ -236,6 +349,22 @@ class HoldingsIn(BaseModel):
 def holdings_put(body: HoldingsIn):
     save_positions(body.positions)
     return build_holdings()
+
+
+class ImportIn(BaseModel):
+    csv: str
+    save: bool = False
+
+
+@router.post("/api/holdings/import", dependencies=[Depends(own_page)])
+def holdings_import(body: ImportIn):
+    """Settings > Portfolio: preview a broker CSV (save=false), then replace your positions with it (save=true)."""
+    if len(body.csv) > 5_000_000:
+        raise HTTPException(400, "That file is too big")
+    try:
+        return import_csv(body.csv, body.save)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.get("/api/market/lists")

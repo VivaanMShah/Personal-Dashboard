@@ -96,7 +96,7 @@ def prompt_text(message: str, context: list[str]) -> str:
     return (
         message
         + CTX_OPEN
-        + "Your instructions from the dashboard (Vivaan's message is above):\n\n"
+        + "Your instructions from the dashboard (the user's message is above):\n\n"
         + "\n\n".join(context)
         + CTX_CLOSE
     )
@@ -111,10 +111,10 @@ def user_turns(text: str) -> list[dict]:
     out = []
     i = ctx.find(REPLAY + "\n")
     if i >= 0:
-        for part in re.split(r"\n\n(?=(?:Vivaan|You): )", ctx[i + len(REPLAY) + 1 :]):
+        for part in re.split(r"\n\n(?=(?:User|Vivaan|You): )", ctx[i + len(REPLAY) + 1 :]):
             who, _, said = part.partition(": ")
-            if who in ("Vivaan", "You") and said:
-                out.append({"role": "user" if who == "Vivaan" else "assistant", "content": said})
+            if who in ("User", "Vivaan", "You") and said:
+                out.append({"role": "assistant" if who == "You" else "user", "content": said})
     out.append({"role": "user", "content": msg})
     return out
 
@@ -350,7 +350,7 @@ class AgentSession:
                 parts.append(
                     REPLAY
                     + "\n"
-                    + "\n\n".join(f"{'Vivaan' if h['role'] == 'user' else 'You'}: {h['content']}" for h in extra)
+                    + "\n\n".join(f"{'User' if h['role'] == 'user' else 'You'}: {h['content']}" for h in extra)
                 )
             self.mode = mode
             r = self.client.request(

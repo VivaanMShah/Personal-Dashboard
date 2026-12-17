@@ -87,7 +87,6 @@ export const DEFAULTS = {
   radius: "soft",
   density: "comfortable", // comfortable | compact
   glow: false, // soft colour wash behind the page
-  name: "Vivaan",
   stats: true,
   seconds: true,
   newsCount: 10,

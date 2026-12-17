@@ -90,7 +90,7 @@ def test_turn_streams_text_and_reuses_session(fake):
     assert c.cmd == ["hermes", "acp"]
     assert [e["type"] for e in evs] == ["session", "stats", "done"] and evs[0]["agent_session"] == "s1"
     first = c.prompts()[0]
-    assert first.startswith("hi" + chat.CTX_OPEN) and acp.BASE in first and "Mode: Chat" in first
+    assert first.startswith("hi" + chat.CTX_OPEN) and acp.config.personal(acp.BASE) in first and "Mode: Chat" in first
     # reasoning effort set for the mode, edits always ask
     sets = [p for m, p in c.requests if m == "session/set_config_option"]
     assert {"sessionId": "s1", "configId": "reasoning_effort", "value": "low"} in sets
@@ -126,7 +126,7 @@ def test_edited_history_undoes_in_same_session(fake):
     )
     assert c.prompts()[-2] == "/undo 2"
     last = c.prompts()[-1]
-    assert "Earlier in this conversation" in last and "Vivaan: other question" in last and "You: other answer" in last
+    assert "Earlier in this conversation" in last and "User: other question" in last and "You: other answer" in last
 
 
 def test_linked_session_is_reopened_after_restart(fake):

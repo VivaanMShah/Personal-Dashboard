@@ -214,3 +214,46 @@ def test_notion_update_only_sends_changes(monkeypatch):
     with pytest.raises(RuntimeError):
         sources.update(CFG, "pg", title="  ")
     assert sources.update(CFG, "pg") is False
+
+
+# CSV import
+RH = """"Activity Date","Process Date","Settle Date","Instrument","Description","Trans Code","Quantity","Price","Amount"
+"3/10/2026","3/10/2026","3/11/2026","NVDA","NVIDIA","Sell","5","$150.00","$750.00"
+"1/05/2026","1/05/2026","1/06/2026","NVDA","NVIDIA","Buy","10","$100.00","($1,000.00)"
+"2/01/2026","2/01/2026","2/02/2026","NVDA","NVIDIA","Buy","10","$120.00","($1,200.00)"
+"2/15/2026","2/15/2026","2/16/2026","SOFI","SoFi","Buy","3","$10.00","($30.00)"
+"2/20/2026","2/20/2026","2/21/2026","SOFI","SoFi","Sell","3","$12.00","$36.00"
+"2/25/2026","2/25/2026","2/26/2026","","ACH Deposit","ACH","","","$500.00"
+"","","","","","","","","The data provided is for informational purposes only."
+"""
+
+
+def test_robinhood_activity_report_becomes_positions():
+    pos, kind = markets.parse_csv(RH)
+    assert kind == "Robinhood activity report"
+    assert pos == [{"symbol": "NVDA", "shares": 15.0, "avg_cost": 110.0}]  # SOFI was sold out
+
+
+def test_positions_csv_with_total_cost_basis():
+    pos, _ = markets.parse_csv(
+        'Symbol,Description,Quantity,Cost Basis Total\nAAPL,Apple,4,"$800.00"\nVTI,Vanguard,2.5,\n'
+    )
+    assert pos == [
+        {"symbol": "AAPL", "shares": 4.0, "avg_cost": 200.0},
+        {"symbol": "VTI", "shares": 2.5, "avg_cost": None},
+    ]
+
+
+def test_import_previews_then_saves(tmp_path, monkeypatch):
+    monkeypatch.setattr(markets, "HOLDINGS_FILE", tmp_path / "h.json")
+    (tmp_path / "h.json").write_text('{"cash": 12.5, "account": "Individual"}')
+    r = markets.import_csv(RH, save=False)
+    assert r["positions"][0]["symbol"] == "NVDA" and markets.load_holdings().get("positions") is None
+    markets.import_csv(RH, save=True)
+    d = markets.load_holdings()
+    assert d["cash"] == 12.5 and d["source"] == "Robinhood (CSV)" and d["positions"][0]["shares"] == 15.0
+
+
+def test_import_rejects_unknown_files():
+    with pytest.raises(ValueError, match="Symbol"):
+        markets.parse_csv("a,b\n1,2\n")

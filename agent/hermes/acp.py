@@ -21,11 +21,13 @@ import sys
 import threading
 from pathlib import Path
 
+from .. import config
 from ..config import ROOT
 
 # --- Modes ---
 BASE = (
-    "You're the agent inside Vivaan's personal dashboard. The `dashboard` tools have his tasks, calendar, "
+    "You're the agent inside {name}'s personal dashboard (about them: {about}). The `dashboard` tools have their "
+    "tasks, calendar, "
     "email, portfolio, market quotes, news and daily brief: use them instead of guessing. Put a date on any "
     "market or news info. Never place trades or move money. Keep answers short."
 )
@@ -159,7 +161,7 @@ def mcp_servers() -> list[dict]:
 def instruction(mode: str, cwd: str, first: bool) -> str:
     """Text sent ahead of the message: the dashboard intro on a new session, then the mode's hint and skills."""
     m = MODES[mode]
-    parts = [BASE] if first else []
+    parts = [config.personal(BASE)] if first else []
     parts.append(m["hint"].format(cwd=cwd))
     if m.get("skills"):
         parts.append("Load these skills with your skills tool and follow them: " + ", ".join(m["skills"]) + ".")

@@ -55,7 +55,7 @@ def test_edits_keep_comments_and_everything_else(cfg):
 
 def test_secrets_never_come_back(cfg):
     g = config.view(config.load())
-    f = next(x for x in g[0]["fields"] if x["key"] == "ics_url")
+    f = next(x for grp in g for x in grp["fields"] if x["key"] == "ics_url")
     assert f["set"] is True and "value" not in f and "x.edu" not in str(g)
 
 
@@ -63,6 +63,8 @@ def test_secrets_never_come_back(cfg):
     "s,k,v",
     [
         ("basalt", "start_cmd", "calc.exe"),
+        ("basalt", "host", "0.0.0.0"),
+        ("cloud", "url", "http://api.example.com/v1"),
         ("server", "host", "0.0.0.0"),
         ("carmen", "ics_url", "http://x/a.ics"),
         ("carmen", "days_ahead", "nan"),
@@ -195,3 +197,20 @@ def test_route_needs_the_header(calls, monkeypatch):
     assert calls == [("gateway", "start")]
     with pytest.raises(ValueError):
         power.PowerIn(on=True, what="pc")
+
+
+def test_cloud_model_is_only_used_when_switched_on(monkeypatch):
+    from agent import llm
+
+    monkeypatch.setattr(llm, "find", lambda cfg, fresh=False: None)
+    cfg = {"cloud": {"enabled": False, "url": "https://api.example.com/v1", "model": "m", "api_key": "k"}}
+    assert llm.pick(cfg) is None
+    cfg["cloud"]["enabled"] = True
+    c = llm.client(cfg)
+    assert llm.pick(cfg)["kind"] == "cloud" and c.url == "https://api.example.com" and c.temperature is None
+
+
+def test_prompts_use_the_name_from_settings():
+    cfg = {"you": {"name": "Sam", "about": "nurse {who} likes F1"}}
+    assert config.personal("{name}'s day. About: {about}. {now}", cfg) == "Sam's day. About: nurse who likes F1. {now}"
+    assert config.me({})["name"] == "the user"

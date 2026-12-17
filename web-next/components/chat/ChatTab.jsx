@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, stream } from "../shared/api";
 import Markdown from "../shared/Markdown";
 import { usePrefs } from "../shared/prefs";
+import { useName } from "../shared/ui";
 import { blocks, Copy, Editor, textOf, Think, ToolCard, ToolGroup, UserText } from "./Message";
 import ModelStats, { k } from "./ModelStats";
 
@@ -168,6 +169,7 @@ const Ico = {
 
 export default function ChatTab() {
   const { prefs } = usePrefs();
+  const name = useName();
   const [chats, setChats] = useState(null);
   const [cur, setCur] = useState(null);
   const [text, setText] = useState("");
@@ -811,7 +813,7 @@ export default function ChatTab() {
             {!msgs.length && (
               <div className="cx-empty">
                 <div className="cx-hello">
-                  {ready ? `What's on your mind${prefs.name ? `, ${prefs.name}` : ""}?` : "The model is off"}
+                  {ready ? `What's on your mind${name ? `, ${name}` : ""}?` : "The model is off"}
                 </div>
                 <div className="cx-sub">{ready ? modeInfo[3] : "Start it to chat. Hermes runs on your own GPU."}</div>
                 {!ready && llm?.can_start && (

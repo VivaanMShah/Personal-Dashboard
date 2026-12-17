@@ -176,16 +176,6 @@ export default function Customize({ open, onClose, onSettings }) {
                   options={TABS.filter(([k]) => tabOn(k))}
                 />
               </section>
-              <section>
-                <div className="cz-sub">Greeting name</div>
-                <input
-                  className="input"
-                  style={{ width: "100%" }}
-                  value={prefs.name}
-                  maxLength={40}
-                  onChange={(e) => update({ name: e.target.value })}
-                />
-              </section>
               <section className="cz-toggles">
                 <Switch on={prefs.stats} onChange={(v) => update({ stats: v })} label="Stats row on Today" />
                 <Switch

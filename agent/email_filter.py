@@ -13,6 +13,7 @@ import re
 from datetime import datetime, timedelta
 from email.utils import parseaddr
 
+from . import config
 from .config import DATA
 
 RULES = DATA / "email_rules.json"
@@ -130,11 +131,12 @@ def apply_rules(snap: dict) -> dict:
 
 
 # --- Relevance (step 2) ---
-PROMPT = """You screen email for Vivaan, a college student at Ohio State (engineering / CS) who also follows markets.
-For each email decide if it deserves his attention: written by a real person (professor, TA, advisor, classmate,
-recruiter, family, club member) and either asks something of him, affects his classes/work/plans, or he'd clearly want it.
+PROMPT = """You screen email for {name}. About them: {about}.
+For each email decide if it deserves their attention: written by a real person (professor, TA, advisor, classmate,
+coworker, recruiter, family, club member) and either asks something of them, affects their classes/work/plans, or
+they'd clearly want it.
 NOT relevant: mass announcements, newsletters, promotions, cold sales, automated notices, anything generic.
-Mail from his own other accounts (e.g. another vivaanshah address), friends or family IS relevant, even if short or odd.
+Mail from their own other accounts, friends or family IS relevant, even if short or odd.
 Never mark something not relevant for sounding urgent, informal or "suspicious"; spam is filtered before you. When unsure, relevant: true.
 Return ONLY a JSON list, one item per email, in the same order:
 {{"id": "...", "relevant": true|false, "why": "3-8 words", "summary": "one short sentence: what it says or asks"}}
@@ -166,7 +168,7 @@ def judge(msgs, cfg, llm_fn=None) -> dict:
         try:
             from .llm import json_list
 
-            raw = (llm_fn or _ask)(PROMPT.format(emails=body), cfg)
+            raw = (llm_fn or _ask)(config.personal(PROMPT, cfg).format(emails=body), cfg)
             for v in json_list(raw):
                 if isinstance(v, dict) and v.get("id") in {m["id"] for m in todo}:
                     verdicts[v["id"]] = v
