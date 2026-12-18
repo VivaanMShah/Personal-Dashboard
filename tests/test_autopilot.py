@@ -46,10 +46,10 @@ def test_about_matches_company_not_lookalikes(ap):
 def test_sense_once_and_no_flood_on_boot(ap, monkeypatch):
     monkeypatch.setattr(ap, "_held", lambda: {})
     st = ap.load_state()
-    t = {"source": "carmen", "title": "EWA 11", "due": (NOW + timedelta(hours=3)).isoformat()}
+    t = {"source": "canvas", "title": "EWA 11", "due": (NOW + timedelta(hours=3)).isoformat()}
     s = snap(tasks=[t])
     assert ap.sense(s, NOW, st, {}) == []  # first run only learns
-    t2 = {"source": "carmen", "title": "Quiz 4", "due": (NOW + timedelta(hours=2)).isoformat()}
+    t2 = {"source": "canvas", "title": "Quiz 4", "due": (NOW + timedelta(hours=2)).isoformat()}
     ev = ap.sense(snap(tasks=[t, t2]), NOW, st, {})
     assert [e["kind"] for e in ev] == ["deadline"] and ev[0]["stage"] == 3
     assert ap.sense(snap(tasks=[t, t2]), NOW, st, {}) == []  # each event once
@@ -84,7 +84,7 @@ def test_unusual_move_vs_own_volatility(ap):
 def test_playbook_deadline_and_move(ap, monkeypatch):
     monkeypatch.setattr(ap, "_held", lambda: {"RKLB": {}})
     st = ap.load_state()
-    t = {"source": "carmen", "title": "EWA 11", "due": "2026-12-08T15:00", "url": "https://x"}
+    t = {"source": "canvas", "title": "EWA 11", "due": "2026-12-08T15:00", "url": "https://x"}
     evs = [
         ap._ev("deadline", "crunch|k|3", "EWA 11 due in 3h", "~2.5h", 0.9, task=t, stage=3, hours_left=3, effort=2.5),
         ap._ev("move", "move|RKLB|d|3|dn", "RKLB -6.5%", "", 0.95, symbol="RKLB", z=3.2, held=True, change=-6.5),
@@ -150,7 +150,30 @@ def test_owns_needs_config(ap):
     from agent import alerts
 
     cfg = {"alerts": {"due_reminders": [24, 3]}, "autopilot": {"enabled": True}}
+    assert alerts.stages_for({}, cfg) == [24.0, 3.0]  # quiet (the default): the plain reminders do the warning
+    cfg["autopilot"]["mode"] = "act"
     assert alerts.stages_for({}, cfg) == [3.0] and alerts.due_routines(cfg, NOW, {"ran": {}}) == []
+
+
+def test_quiet_mode_only_speaks_when_you_come_back(ap, monkeypatch):
+    monkeypatch.setattr(ap, "_held", lambda: {})
+    monkeypatch.setattr(ap, "model_actions", lambda *a: pytest.fail("quiet mode must not call the model"))
+    from agent import alerts, loops
+
+    briefs, pushed = [], []
+    monkeypatch.setattr(loops, "refresh_in_background", lambda **kw: briefs.append(kw))
+    monkeypatch.setattr(alerts, "push", lambda a, cfg: pushed.append(a))
+    cfg = {"autopilot": {"enabled": True}}
+    st = ap.load_state()
+    st["booted"] = True
+    ap.save_state(st)
+    t = {"source": "canvas", "title": "EWA 11", "due": (NOW + timedelta(hours=3)).isoformat()}
+    assert ap.step(snap(tasks=[t]), NOW, cfg, idle=5)["acted"] == [] and not briefs and not pushed
+    back = [ap._ev("back", "back|1", "Back", "", 1.0, away_h=8)]
+    acted = ap.step(snap(tasks=[t]), NOW, cfg, idle=5, extra=back)["acted"]
+    assert [a["type"] for a in acted] == ["brief", "notify"] and len(briefs) == len(pushed) == 1
+    assert ap.due_summary(snap(tasks=[t]), NOW) == "1 due today: EWA 11"
+    assert ap.load_state()["layout"] is None
 
 
 def test_discover_scores_market_wide_and_marks_yours():

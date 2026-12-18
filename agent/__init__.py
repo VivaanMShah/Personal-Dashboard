@@ -1,1 +1,1 @@
-"""The dashboard backend. Start at server.py; README.md has a map of the folders."""
+"""The dashboard backend. Start at server.py; docs/DETAILS.md has a map of the folders."""

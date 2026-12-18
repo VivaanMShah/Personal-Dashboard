@@ -112,7 +112,9 @@ def stages_for(t, cfg) -> list[float]:
     st = reminder_stages(cfg)
     from . import autopilot
 
-    if autopilot.owns(cfg) and st:  # the autopilot warns early, by how much work it is; keep the last-resort one here
+    if (
+        autopilot.owns(cfg) and autopilot.settings(cfg)["mode"] != "quiet" and st
+    ):  # the autopilot warns early, by how much work it is; keep the last-resort one here
         return [min(st)]
     ex = cfg.get("alerts", {}).get("exam_reminder_hours", 48)
     if t.get("kind") == "exam" and ex:
@@ -258,7 +260,7 @@ def done_button(alert, port):
     t = alert.get("task") or {}
     if alert.get("kind") != "due" or not (t.get("key") or t.get("id")):
         return {}
-    label = "Mark submitted" if t.get("source") in ("carmen", "calendar", "google") else "Mark done"
+    label = "Mark submitted" if t.get("source") in ("canvas", "calendar") else "Mark done"
     return {"done": f"http://127.0.0.1:{port}/a/done?t={make(t)}", "done_label": label}
 
 

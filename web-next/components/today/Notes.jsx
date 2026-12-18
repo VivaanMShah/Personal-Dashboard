@@ -2,6 +2,7 @@
 // Agent notes: what Hermes wrote on its own (overnight research, earnings previews/recaps, weekly review)
 // or when asked here (study plan, weekly review, research). Data: /api/notes, jobs via /api/jobs.
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../shared/api";
 import { ago, startJob } from "../shared/api";
 import Markdown from "../shared/Markdown";
@@ -22,7 +23,8 @@ export default function Notes() {
   const [open, setOpen] = useState(null); // full note
   const [sym, setSym] = useState("");
   const [err, setErr] = useState("");
-  const phone = usePhone(); // on a phone the list stays, and a note opens as a full-screen sheet (Back closes it)
+  const [all, setAll] = useState(false);
+  const phone = usePhone(); // a note opens in a panel on the right, or full screen on a phone (Back closes it)
   const load = () =>
     api("/api/notes")
       .then(setD)
@@ -58,21 +60,20 @@ export default function Notes() {
   };
 
   const notes = d?.notes || [];
+  // the short list keeps only the latest of each title (a ticker gets researched most nights)
+  const shown = all ? notes : notes.filter((n, i) => notes.findIndex((x) => x.title === n.title) === i).slice(0, 5);
   const seenKey = "dash.notesSeen";
   const [seen, setSeen] = useState(() =>
     typeof localStorage === "undefined" ? "" : localStorage.getItem(seenKey) || "",
   );
   const isNew = (n) => n.status === "done" && (n.finished || n.created) > seen;
   const fresh = notes.filter(isNew).length;
-  // open the newest finished note by itself, so there's always something to read
   useEffect(() => {
-    if (open || !notes.length || window.matchMedia("(max-width: 760px)").matches) return;
-    const first = notes.find((n) => n.status === "done");
-    if (first)
-      api(`/api/notes/${first.id}`)
-        .then(setOpen)
-        .catch(() => {});
-  }, [notes.length]);
+    if (!open) return;
+    const k = (e) => e.key === "Escape" && closeSheet();
+    addEventListener("keydown", k);
+    return () => removeEventListener("keydown", k);
+  }, [!!open]);
   useEffect(() => {
     if (!phone || !open) return;
     history.pushState({ sheet: 1 }, "");
@@ -96,81 +97,79 @@ export default function Notes() {
 
   return (
     <section className="card nt">
-      <h2>
-        Agent notes{fresh > 0 && <span className="pill acc">{fresh} new</span>}
-        <span className="r">
-          <button
-            className="btn sm"
-            onClick={() => run("plan")}
-            title="Hermes plans your week from tasks, calendar and deadlines"
-          >
-            Plan my week
-          </button>
-          <button
-            className="btn sm"
-            onClick={() => run("weekly")}
-            title="Portfolio, ideas and tasks: how the week went"
-          >
-            Weekly review
-          </button>
-        </span>
-      </h2>
-      <div className="nt-wrap">
-        <div className="nt-side">
-          <form
-            className="nt-rs"
-            onSubmit={(e) => {
-              e.preventDefault();
-              sym.trim() && run("research", { symbol: sym.trim().toUpperCase() });
-            }}
-          >
-            <input
-              value={sym}
-              onChange={(e) => setSym(e.target.value)}
-              placeholder="Research a ticker…"
-              maxLength={10}
-            />
-            <button className="btn sm" disabled={!sym.trim()}>
-              Go
+      <h2>Agent notes{fresh > 0 && <span className="pill acc">{fresh} new</span>}</h2>
+      {err && <div className="down s">{err}</div>}
+      {!notes.length && (
+        <div className="empty">No notes yet. Hermes writes one overnight and before your holdings report.</div>
+      )}
+      <div className="nt-list">
+        {shown.map((n) => (
+          <div key={n.id} className={`nt-row ${isNew(n) ? "new" : ""}`}>
+            <button className="nt-b" onClick={() => read(n)} disabled={n.status !== "done" && n.status !== "error"}>
+              <span className="nt-t">{n.title}</span>
+              <span className={`nt-s ${n.status === "error" ? "down" : n.status === "done" ? "dim" : "warn"}`}>
+                {n.status === "done"
+                  ? ago(n.finished || n.created)
+                  : n.status === "error"
+                    ? "failed"
+                    : n.status === "running"
+                      ? "writing…"
+                      : "queued"}
+              </span>
             </button>
-          </form>
-          {err && <div className="down s">{err}</div>}
-          <div className="nt-list">
-            {!notes.length && (
-              <div className="empty">No notes yet. Hermes writes one overnight and before your holdings report.</div>
-            )}
-            {notes.map((n) => (
-              <div key={n.id} className={`nt-row ${open?.id === n.id ? "open" : ""} ${isNew(n) ? "new" : ""}`}>
-                <button className="nt-b" onClick={() => read(n)} disabled={n.status !== "done" && n.status !== "error"}>
-                  <span className="nt-t">{n.title}</span>
-                  <span className={`nt-s ${n.status === "error" ? "down" : n.status === "done" ? "dim" : "warn"}`}>
-                    {KIND[n.kind] || n.kind} ·{" "}
-                    {n.status === "done"
-                      ? ago(n.finished || n.created)
-                      : n.status === "error"
-                        ? "failed"
-                        : n.status === "running"
-                          ? "writing…"
-                          : "queued"}
-                  </span>
-                </button>
-                <button className="link nt-x" onClick={() => del(n)} aria-label="Delete note">
-                  ✕
+            <button className="link nt-x" onClick={() => del(n)} aria-label="Delete note">
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="nt-end">
+        {(all || notes.length > shown.length) && (
+          <button className="link" onClick={() => setAll(!all)}>
+            {all ? "Show fewer" : `Show all ${notes.length}`}
+          </button>
+        )}
+        <form
+          className="nt-rs"
+          onSubmit={(e) => {
+            e.preventDefault();
+            sym.trim() && run("research", { symbol: sym.trim().toUpperCase() });
+          }}
+        >
+          <input
+            value={sym}
+            onChange={(e) => setSym(e.target.value)}
+            placeholder="Research a ticker…"
+            aria-label="Research a ticker"
+            maxLength={10}
+          />
+          <button className="btn sm" disabled={!sym.trim()}>
+            Go
+          </button>
+        </form>
+      </div>
+      <div className="nt-acts">
+        <button
+          className="btn sm"
+          onClick={() => run("plan")}
+          title="Hermes plans your week from tasks, calendar and deadlines"
+        >
+          Plan my week
+        </button>
+        <button className="btn sm" onClick={() => run("weekly")} title="Portfolio, ideas and tasks: how the week went">
+          Weekly review
+        </button>
+      </div>
+      {open &&
+        createPortal(
+          <>
+            <div className="nt-veil" onClick={closeSheet} />
+            <article className="nt-read" role="dialog" aria-modal="true" aria-label={open.title}>
+              <div className="sheet-bar">
+                <button className="sheet-back" onClick={closeSheet} autoFocus>
+                  ‹ Notes
                 </button>
               </div>
-            ))}
-          </div>
-        </div>
-        <article className={`nt-read ${phone ? "sheet" : ""} ${phone && open ? "on" : ""}`}>
-          {open ? (
-            <>
-              {phone && (
-                <div className="sheet-bar">
-                  <button className="sheet-back" onClick={closeSheet}>
-                    ‹ Notes
-                  </button>
-                </div>
-              )}
               <div className="nt-rk">
                 {KIND[open.kind] || open.kind} ·{" "}
                 {new Date(open.finished || open.created).toLocaleString([], {
@@ -189,12 +188,10 @@ export default function Notes() {
                   Written by Hermes{open.tools?.length ? ` · used ${open.tools.join(", ")}` : ""}. Not financial advice.
                 </div>
               )}
-            </>
-          ) : (
-            <div className="empty">Pick a note to read it here.</div>
-          )}
-        </article>
-      </div>
+            </article>
+          </>,
+          document.body,
+        )}
     </section>
   );
 }

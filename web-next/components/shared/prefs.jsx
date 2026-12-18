@@ -63,19 +63,19 @@ export const MKT = {
   journal: "Decision journal",
 };
 
-// Today is a grid of widgets, 6 columns wide. w = columns (2-6), h = rows (56px each).
-export const COLS = 6;
+// Today has three zones: a full-width strip on top, then a main and a side column. Cards are as tall as their content.
+export const ZONES = ["top", "main", "side"];
 export const WIDGETS = [
-  { id: "now", w: 4, h: 4 },
-  { id: "inbox", w: 2, h: 4 },
-  { id: "agent", w: 6, h: 7 },
-  { id: "notes", w: 6, h: 8 },
-  { id: "brief", w: 4, h: 10 },
-  { id: "news", w: 2, h: 10 },
-  { id: "tasks", w: 4, h: 10 },
-  { id: "email", w: 2, h: 5 },
-  { id: "calendar", w: 2, h: 5 },
-  { id: "alerts", w: 6, h: 4 },
+  { id: "now", col: "top" },
+  { id: "agent", col: "main" },
+  { id: "tasks", col: "main" },
+  { id: "news", col: "main" },
+  { id: "inbox", col: "side" },
+  { id: "brief", col: "side" },
+  { id: "calendar", col: "side" },
+  { id: "email", col: "side" },
+  { id: "notes", col: "side" },
+  { id: "alerts", col: "side" },
 ];
 
 export const DEFAULTS = {
@@ -91,7 +91,7 @@ export const DEFAULTS = {
   seconds: true,
   newsCount: 10,
   widgets: WIDGETS,
-  layoutV: 6,
+  layoutV: 7,
   agentLayout: true, // the autopilot orders Today's cards by what matters now
   hidden: [],
   tabs: TABS.map(([k]) => k), // shown tabs, in order
@@ -106,46 +106,18 @@ const CACHE = "dash-ui";
 /** Merge saved prefs onto defaults and make sure every widget appears exactly once with a sane size. */
 export function normalize(p) {
   p = { ...(p || {}) };
-  if ((p.layoutV || 1) < 3) {
-    p.widgets = WIDGETS;
-  }
+  if ((p.layoutV || 1) < 7) p.widgets = WIDGETS; // v7: columns instead of a fixed grid
   delete p.left;
   delete p.right;
   delete p.bottom;
-  const v4 = (p.layoutV || 1) < 4; // v4: Now + Decisions cards go on top
-  const v5 = (p.layoutV || 1) < 5; // v5: Agent notes move up under Now/Decisions, full width
-  const v6 = (p.layoutV || 1) < 6; // v6: the Autopilot card goes under Now/Decisions
-  const out = { ...DEFAULTS, ...p, layoutV: 6 };
+  const v5 = (p.layoutV || 1) < 5; // Agent notes arrived
+  const v6 = (p.layoutV || 1) < 6; // Autopilot arrived
+  const out = { ...DEFAULTS, ...p, layoutV: 7 };
   const seen = new Set();
-  const clamp = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d);
   out.widgets = (Array.isArray(out.widgets) ? out.widgets : [])
     .filter((x) => x && CARDS[x.id] && !seen.has(x.id) && seen.add(x.id))
-    .map((x) => {
-      const d = WIDGETS.find((y) => y.id === x.id);
-      return { id: x.id, w: clamp(x.w, 2, COLS, d.w), h: clamp(x.h, 2, 18, d.h) };
-    });
-  const missing = WIDGETS.filter((d) => !seen.has(d.id)).map((d) => ({ ...d }));
-  out.widgets = v4
-    ? [
-        ...missing.filter((d) => ["now", "inbox"].includes(d.id)),
-        ...out.widgets,
-        ...missing.filter((d) => !["now", "inbox"].includes(d.id)),
-      ]
-    : [...out.widgets, ...missing];
-  if (v5) {
-    const n = out.widgets.find((w) => w.id === "notes");
-    if (n) {
-      out.widgets = out.widgets.filter((w) => w.id !== "notes");
-      const at = Math.max(...["now", "inbox"].map((k) => out.widgets.findIndex((w) => w.id === k))) + 1;
-      out.widgets.splice(at, 0, { ...n, w: 6, h: Math.max(n.h, 8) });
-    }
-  }
-  if (v6) {
-    const a = out.widgets.find((w) => w.id === "agent");
-    out.widgets = out.widgets.filter((w) => w.id !== "agent");
-    const at = Math.max(...["now", "inbox"].map((k) => out.widgets.findIndex((w) => w.id === k))) + 1;
-    out.widgets.splice(at, 0, a || { id: "agent", w: 6, h: 7 });
-  }
+    .map((x) => ({ id: x.id, col: ZONES.includes(x.col) ? x.col : WIDGETS.find((y) => y.id === x.id).col }));
+  out.widgets.push(...WIDGETS.filter((d) => !seen.has(d.id)));
   out.hidden = (Array.isArray(out.hidden) ? out.hidden : []).filter((k) => CARDS[k]);
   if (v6) out.hidden = out.hidden.filter((k) => k !== "agent");
   if (v5) out.hidden = out.hidden.filter((k) => k !== "notes");

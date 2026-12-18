@@ -137,7 +137,7 @@ function Google({ setup, reload }) {
         {msg ||
           (failed
             ? "Google sign-in didn't finish. Try again."
-            : "The client file is the JSON from Google Cloud (steps in README). Sign-in opens a browser on the PC, so do it there.")}
+            : "The client file is the JSON from Google Cloud (steps in docs/DETAILS.md). Sign-in opens a browser on the PC, so do it there.")}
       </div>
     </div>
   );
@@ -189,7 +189,8 @@ function Portfolio() {
         </label>
         <div className="st-hint">
           Robinhood: Account &gt; Reports and statements &gt; Reports, download the activity CSV (all time). Other
-          brokers: export your positions as CSV.
+          brokers: export your positions as CSV. Or open this folder in Claude Code with the Robinhood connector and ask
+          it to sync your holdings (read only).
         </div>
       </div>
       {found && (
@@ -227,7 +228,7 @@ function Portfolio() {
   );
 }
 
-const TESTS = ["carmen", "notion", "google", "models"];
+const TESTS = ["ical", "notion", "google", "models"];
 
 export default function Settings({ onCustomize }) {
   const [groups, setGroups] = useState(null);
@@ -293,7 +294,7 @@ export default function Settings({ onCustomize }) {
       reload();
       if (
         g.id === "models" ||
-        (["carmen", "notion"].includes(g.id) && ch.some((f) => f.kind === "secret" && draft[id(f)]))
+        (["ical", "notion"].includes(g.id) && ch.some((f) => f.kind === "secret" && draft[id(f)]))
       )
         await test(g);
     } catch (e) {
@@ -313,7 +314,7 @@ export default function Settings({ onCustomize }) {
       </div>
     );
   const on = {
-    carmen: setup?.carmen,
+    ical: setup?.ical,
     notion: setup?.notion,
     google: setup?.google,
     models: setup?.model || setup?.cloud,
@@ -324,7 +325,9 @@ export default function Settings({ onCustomize }) {
       <div className="st-top">
         <div>
           <h1>Settings</h1>
-          <div className="st-hint">Saved on your PC in config.toml, which git ignores.</div>
+          <div className="st-hint">
+            Saved only on your PC. Keys and private links go in .env, the rest in config.toml. Git ignores both.
+          </div>
         </div>
         <button className="btn sm" onClick={onCustomize}>
           Look and layout

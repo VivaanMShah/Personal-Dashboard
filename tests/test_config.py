@@ -1,7 +1,10 @@
 """The Settings page and the agent on/off switch."""
 
 import json
+import shutil
+import subprocess
 import tomllib
+from pathlib import Path
 
 import pytest
 import requests
@@ -12,8 +15,8 @@ from agent import config, power
 # Settings page
 
 TOML = """# top
-[carmen]
-ics_url = "https://x.edu/a#b.ics"  # feed
+[ical]
+canvas = "https://x.edu/a#b.ics"  # feed
 days_ahead = 21   # how far
 
 [breaking]
@@ -38,24 +41,68 @@ def cfg(tmp_path, monkeypatch):
 def test_edits_keep_comments_and_everything_else(cfg):
     config.set_values(
         [
-            ("carmen", "days_ahead", 30),
-            ("carmen", "ics_url", 'https://x.edu/"q"#é.ics'),
+            ("ical", "days_ahead", 30),
             ("breaking", "topics", ["Nvidia"]),
-            ("carmen", "api_token", "t"),
             ("invest", "enabled", True),
         ]
     )
     d = tomllib.loads(cfg.read_text(encoding="utf-8"))
-    assert d["carmen"] == {"ics_url": 'https://x.edu/"q"#é.ics', "days_ahead": 30, "api_token": "t"}
+    assert d["ical"] == {"canvas": "https://x.edu/a#b.ics", "days_ahead": 30}
     assert d["breaking"] == {"topics": ["Nvidia"], "keep_at": 6} and d["invest"] == {"enabled": True}
     assert d["routines"] == [{"name": "morning"}]
     t = cfg.read_text(encoding="utf-8")
     assert "# feed" in t and "# how far" in t and "# top" in t
 
 
+def test_secrets_go_to_env_not_config(cfg):
+    link = 'https://x.edu/"q"#é.ics'
+    config.save([{"section": "notion", "key": "token", "value": "ntn_1"}])
+    config.set_values([("ical", "canvas", link), ("ical", "days_ahead", 30)])
+    t = cfg.read_text(encoding="utf-8")
+    assert "x.edu" not in t and "ntn_1" not in t and "# feed" in t
+    c = config.load()
+    assert c["ical"] == {"canvas": link, "days_ahead": 30} and c["notion"]["token"] == "ntn_1"
+    config.save([{"section": "notion", "key": "token", "value": ""}])  # Remove on the Settings page
+    assert "NOTION" not in (cfg.parent / ".env").read_text(encoding="utf-8") and "notion" not in config.load()
+
+
+def test_old_config_secrets_are_moved(cfg):
+    assert config.move_secrets() == 1 and config.move_secrets() == 0
+    assert "x.edu" not in cfg.read_text(encoding="utf-8")
+    assert config.load()["ical"]["canvas"] == "https://x.edu/a#b.ics"
+
+
+def test_env_written_by_hand(cfg):
+    env = cfg.parent / ".env"
+    env.write_text("# mine\nOTHER=1\nDASH_NOTION_TOKEN=abc # note\nDASH_ICAL_CANVAS='https://y.edu/a#b'\n", "utf-8")
+    c = config.load()
+    assert c["notion"]["token"] == "abc" and c["ical"]["canvas"] == "https://y.edu/a#b"
+    config.set_value("notion", "token", "new")
+    assert env.read_text(encoding="utf-8").startswith("# mine\nOTHER=1\nDASH_NOTION_TOKEN=")
+
+
+def test_example_env_lists_every_secret():
+    text = (Path(__file__).parent.parent / ".env.example").read_text(encoding="utf-8")
+    names = {ln.split("=")[0] for ln in text.splitlines() if ln.startswith("DASH_")}
+    assert names == {config.env_name(*f) for f in config.secret_fields()}
+
+
+def test_git_ignores_everything_personal():
+    """If one of these fails, a push could publish your keys or data."""
+    root = Path(__file__).parent.parent
+    if not (root / ".git").exists() or not shutil.which("git"):
+        pytest.skip("not a git checkout")
+    git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True).stdout.split()  # noqa: E731
+    private = [".env", ".env.tmp", "config.toml", "config.tmp.toml", "data/holdings.json", "data/tasks.db"]
+    private += ["secrets/google_token.json", "data/snapshot.json", "data/chats/a.json"]
+    assert set(git("check-ignore", "--no-index", *private)) == set(private)
+    tracked = [f for f in git("ls-files") if f.startswith(("data/", "secrets/")) or f in (".env", "config.toml")]
+    assert tracked == []
+
+
 def test_secrets_never_come_back(cfg):
     g = config.view(config.load())
-    f = next(x for grp in g for x in grp["fields"] if x["key"] == "ics_url")
+    f = next(x for grp in g for x in grp["fields"] if x["key"] == "canvas")
     assert f["set"] is True and "value" not in f and "x.edu" not in str(g)
 
 
@@ -66,9 +113,9 @@ def test_secrets_never_come_back(cfg):
         ("basalt", "host", "0.0.0.0"),
         ("cloud", "url", "http://api.example.com/v1"),
         ("server", "host", "0.0.0.0"),
-        ("carmen", "ics_url", "http://x/a.ics"),
-        ("carmen", "days_ahead", "nan"),
-        ("carmen", "days_ahead", 900),
+        ("ical", "canvas", "http://x/a.ics"),
+        ("ical", "days_ahead", "nan"),
+        ("ical", "days_ahead", 900),
         ("alerts", "quiet_hours", "late"),
         ("alerts", "hermes_chat", "sms"),
         ("autopilot", "enabled", "yes"),
@@ -78,25 +125,25 @@ def test_secrets_never_come_back(cfg):
 )
 def test_refuses(cfg, s, k, v):
     with pytest.raises(ValueError):
-        config.save([{"section": "carmen", "key": "days_ahead", "value": 5}, {"section": s, "key": k, "value": v}])
+        config.save([{"section": "ical", "key": "days_ahead", "value": 5}, {"section": s, "key": k, "value": v}])
     assert cfg.read_text(encoding="utf-8") == TOML  # the good half wasn't written either
 
 
 def test_cleans_pasted_values():
     i = "0123456789abcdef0123456789abcdef"
     assert config.clean("notion", "database_id", f"https://www.notion.so/me/Tasks-{i}?v={'f' * 32}") == i
-    assert config.clean("carmen", "ics_url", " webcal://x.edu/a.ics ") == "https://x.edu/a.ics"
+    assert config.clean("ical", "canvas", " webcal://x.edu/a.ics ") == "https://x.edu/a.ics"
     assert config.clean("breaking", "topics", "AI, Fed,, AI") == ["AI", "Fed"]
 
 
 def test_connection_errors_hide_the_link(monkeypatch):
     from agent import sources
 
-    def boom(cfg):
+    def boom(*a, **kw):
         raise requests.ConnectionError("https://x.edu/private.ics refused")
 
-    monkeypatch.setattr(sources, "fetch_carmen", boom)
-    r = config.test("carmen", {})
+    monkeypatch.setattr(sources.requests, "get", boom)
+    r = config.test("ical", {"ical": {"canvas": "https://x.edu/private.ics"}})
     assert r["ok"] is False and "private" not in r["message"]
 
 

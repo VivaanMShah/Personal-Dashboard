@@ -16,12 +16,12 @@ def key(tmp_path, monkeypatch):
     monkeypatch.setattr(alerts, "KEY_FILE", tmp_path / "link_key")
 
 
-T = {"source": "carmen", "key": "carmen|HW 5|2026-12-04T15:00", "id": None, "title": "HW 5"}
+T = {"source": "canvas", "key": "canvas|HW 5|2026-12-04T15:00", "id": None, "title": "HW 5"}
 
 
 def test_roundtrip_and_tamper():
     tok = alerts.make(T)
-    assert alerts.read(tok) == {"source": "carmen", "key": T["key"], "id": None, "title": "HW 5"}
+    assert alerts.read(tok) == {"source": "canvas", "key": T["key"], "id": None, "title": "HW 5"}
     raw, sig = tok.split(".")
     assert alerts.read(raw[:-2] + "AA." + sig) is None  # payload changed
     assert alerts.read(raw + ".AAAAAAAAAAAAAAAAAAAAAA") is None  # wrong signature
@@ -92,9 +92,9 @@ class Rec:
 def test_due_within_24h_only():
     s = snap(
         tasks=[
-            {"source": "carmen", "title": "EWA 10", "due": iso(NOW + timedelta(hours=5))},
-            {"source": "carmen", "title": "Later", "due": iso(NOW + timedelta(hours=30))},
-            {"source": "carmen", "title": "Past", "due": iso(NOW - timedelta(hours=1))},
+            {"source": "canvas", "title": "EWA 10", "due": iso(NOW + timedelta(hours=5))},
+            {"source": "canvas", "title": "Later", "due": iso(NOW + timedelta(hours=30))},
+            {"source": "canvas", "title": "Past", "due": iso(NOW - timedelta(hours=1))},
         ]
     )
     al = alerts.find_alerts(s, NOW, CFG)
@@ -104,7 +104,7 @@ def test_due_within_24h_only():
 
 def test_utc_due_converted_to_local():
     utc = (NOW + timedelta(hours=2)).astimezone().astimezone(__import__("datetime").timezone.utc)
-    al = alerts.find_alerts(snap(tasks=[{"source": "carmen", "title": "X", "due": utc.isoformat()}]), NOW, CFG)
+    al = alerts.find_alerts(snap(tasks=[{"source": "canvas", "title": "X", "due": utc.isoformat()}]), NOW, CFG)
     assert len(al) == 1
 
 
@@ -168,7 +168,7 @@ def test_routine_skips_weekend_and_stale():
 
 
 def test_morning_brief_template_has_dates():
-    s = snap(tasks=[{"source": "carmen", "title": "EWA 10", "due": iso(NOW + timedelta(hours=6))}])
+    s = snap(tasks=[{"source": "canvas", "title": "EWA 10", "due": iso(NOW + timedelta(hours=6))}])
     title, body = alerts.routine_text("brief", s, NOW.replace(hour=8))
     assert "Nov 25" in title and "EWA 10" in body and "2026" in body
 
@@ -204,7 +204,7 @@ RCFG = {
 
 
 def test_reminder_stages_fire_once_each():
-    t = {"source": "carmen", "title": "Lab", "due": iso(NOW + timedelta(hours=26))}
+    t = {"source": "canvas", "title": "Lab", "due": iso(NOW + timedelta(hours=26))}
     r = Rec()
     for hours_left in (26, 23, 20, 2.5, 2):  # nothing, 24h, (dedup), 3h, (dedup)
         now = NOW + timedelta(hours=26 - hours_left)
@@ -219,14 +219,14 @@ def test_late_task_gets_only_closest_stage():
 
 
 def test_exam_heads_up_two_days_out():
-    t = {"source": "carmen", "title": "Midterm", "kind": "exam", "due": iso(NOW + timedelta(hours=40))}
+    t = {"source": "canvas", "title": "Midterm", "kind": "exam", "due": iso(NOW + timedelta(hours=40))}
     al = alerts.find_alerts(snap(tasks=[t]), NOW, RCFG)
     assert al[0]["title"].startswith("Exam in") and "reviewing" in al[0]["message"]
 
 
 def test_quiet_hours_hold_then_send():
     night = datetime(2026, 11, 25, 23, 45)
-    t = {"source": "carmen", "title": "Early", "due": iso(night + timedelta(hours=10))}
+    t = {"source": "canvas", "title": "Early", "due": iso(night + timedelta(hours=10))}
     r = Rec()
     alerts.tick(RCFG, lambda: snap(tasks=[t]), now=night, sender=r)
     assert r.got == []
@@ -241,7 +241,7 @@ def test_quiet_window_math():
 
 
 def test_upcoming_reminders_and_legacy_config():
-    t = {"source": "carmen", "title": "HW", "due": iso(NOW + timedelta(hours=30))}
+    t = {"source": "canvas", "title": "HW", "due": iso(NOW + timedelta(hours=30))}
     up = alerts.upcoming_reminders(snap(tasks=[t]), NOW, RCFG, alerts.load_state())
     assert [u["stage"] for u in up] == [24, 3]
     assert alerts.reminder_stages({"alerts": {"due_hours": 12}}) == [12]

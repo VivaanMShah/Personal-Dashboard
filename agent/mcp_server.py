@@ -69,7 +69,7 @@ def get_time(args):
 
 @tool(
     "get_tasks",
-    "List open tasks (yours, Carmen, Notion, calendar). Optional keyword filter.",
+    "List open tasks (yours, Canvas, Notion). Optional keyword filter.",
     {"query": arg("keyword to filter by", optional=True)},
 )
 def get_tasks(args):

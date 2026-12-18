@@ -1,7 +1,7 @@
-"""Paths and config.toml.
+"""Paths, config.toml and .env.
 
-load() reads config.toml fresh every time, so edits apply without a restart, and set_values() changes single lines
-in place so your comments survive. The Settings page's fields, their checks and its routes live here too.
+Keys and private links live in .env, everything else in config.toml; git ignores both. load() merges them fresh every
+time, so edits apply without a restart, and set_values() changes single lines in place so your comments survive. The Settings page's fields, their checks and its routes live here too.
 """
 
 import json
@@ -31,7 +31,83 @@ def load() -> dict:
     if not path.exists():
         path = ROOT / "config.example.toml"
     with open(path, "rb") as f:
-        return tomllib.load(f)
+        cfg = tomllib.load(f)
+    env = read_env()
+    for section, key in secret_fields():
+        if v := env.get(env_name(section, key)):
+            cfg.setdefault(section, {})[key] = v
+    return cfg
+
+
+# --- .env: keys and private links ---
+def secret_fields() -> list[tuple[str, str]]:
+    return [f for f, kind in FIELDS.items() if kind == "secret"]
+
+
+def env_name(section: str, key: str) -> str:
+    """("notion", "token") -> DASH_NOTION_TOKEN"""
+    return f"DASH_{section}_{key}".upper()
+
+
+def read_env() -> dict:
+    try:
+        lines = (ROOT / ".env").read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for ln in lines:
+        name, eq, rest = ln.strip().partition("=")
+        if not eq or name.startswith("#"):
+            continue
+        rest = rest.strip()
+        if rest[:1] in ('"', "'"):
+            v = _split_comment(rest)[0]
+            try:
+                v = json.loads(v)
+            except ValueError:
+                v = v.strip(v[0])
+        else:
+            v = re.split(r"\s#", rest)[0].strip()  # a # inside a link is part of it
+        out[name.strip()] = str(v)
+    return out
+
+
+def _env_text(values: dict) -> str:
+    """.env with these values changed: other lines stay, an empty value removes its line."""
+    path = ROOT / ".env"
+    if path.exists():
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    else:
+        lines = ["# Keys and private links, written by the Settings page. Git ignores this file: never commit it."]
+    left = dict(values)
+    out = []
+    for ln in lines:
+        name = ln.split("=", 1)[0].strip()
+        if name not in values:
+            out.append(ln)
+        elif left.get(name):
+            out.append(f"{name}={json.dumps(left.pop(name), ensure_ascii=False)}")
+    out += [f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in left.items() if v]
+    return "\n".join(out) + "\n"
+
+
+def _swap(path: Path, text: str) -> None:
+    tmp = path.with_name(f"{path.stem}.tmp{path.suffix}")  # both names are in .gitignore
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def move_secrets() -> int:
+    """Older setups kept keys in config.toml. Move them to .env (runs when the server starts); returns how many."""
+    path = ROOT / "config.toml"
+    if not path.exists():
+        return 0
+    cfg = tomllib.loads(path.read_text(encoding="utf-8"))
+    env = read_env()
+    found = [(s, k, cfg.get(s, {}).get(k)) for s, k in secret_fields() if cfg.get(s, {}).get(k)]
+    if found:
+        set_values([(s, k, env.get(env_name(s, k)) or v) for s, k, v in found])
+    return len(found)
 
 
 def resolve(p: str) -> Path:
@@ -85,20 +161,27 @@ def _edit(text: str, section: str, key: str, value) -> str:
 
 
 def set_values(changes) -> None:
-    """Change [(section, key, value)] in config.toml, keeping comments. The result is parsed and compared before the
-    file is swapped in, so a bad edit can't leave you with a config that doesn't load."""
+    """Change [(section, key, value)]: secrets go to .env, the rest to config.toml, keeping comments. The result is
+    parsed and compared before the files are swapped in, so a bad edit can't leave you with a config that doesn't load."""
     path = ROOT / "config.toml"
     with _write_lock:
-        text = (path if path.exists() else ROOT / "config.example.toml").read_text(encoding="utf-8")
+        text = old = (path if path.exists() else ROOT / "config.example.toml").read_text(encoding="utf-8")
         want = tomllib.loads(text)
+        env = {}
         for section, key, value in changes:
+            if FIELDS.get((section, key)) == "secret":
+                env[env_name(section, key)] = str(value or "")
+                if not want.get(section, {}).get(key):
+                    continue
+                value = ""  # drop the old copy from config.toml
             text = _edit(text, section, key, value)
             want.setdefault(section, {})[key] = value
         if tomllib.loads(text) != want:
             raise ValueError("Couldn't edit config.toml safely, so nothing was changed")
-        tmp = path.with_name("config.tmp.toml")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        if env:  # first, so a key is never in neither file
+            _swap(ROOT / ".env", _env_text(env))
+        if text != old or not path.exists():
+            _swap(path, text)
 
 
 def set_value(section: str, key: str, value) -> None:
@@ -157,19 +240,20 @@ GROUPS = [
         ],
     ),
     (
-        "carmen",
-        "Carmen",
-        "Assignments and due dates.",
+        "ical",
+        "Calendars",
+        "Paste an iCal link. Canvas assignments go to To do, everything else shows as events.",
         [
-            ("carmen", "ics_url", "Calendar feed link", "secret", "Carmen > Calendar > Calendar Feed. Ends in .ics"),
+            ("ical", "canvas", "Canvas link", "secret", "In Canvas: Calendar > Calendar Feed"),
             (
-                "carmen",
-                "api_token",
-                "Access token",
+                "ical",
+                "calendar",
+                "Your calendar's link",
                 "secret",
-                "Optional. Account > Settings > New Access Token. Gives the full to-do list",
+                "Google: Settings > your calendar > Secret address in iCal format. iCloud: share it as a public calendar",
             ),
-            ("carmen", "days_ahead", "Days ahead to show", "number:1:180", ""),
+            ("ical", "calendar_2", "Another calendar's link", "secret", "Optional"),
+            ("ical", "days_ahead", "Days of assignments to show", "number:1:180", ""),
         ],
     ),
     (
@@ -258,8 +342,8 @@ GROUPS = [
                 "autopilot",
                 "mode",
                 "Autopilot may",
-                "choice:act|suggest",
-                "act = does things (with Undo), suggest = only proposes",
+                "choice:quiet|suggest|act",
+                "quiet = a fresh brief when you come back, nothing else. suggest = proposes ideas. act = does things (with Undo)",
             ),
             ("brief", "enabled", "Daily brief", "bool", ""),
             (
@@ -275,7 +359,8 @@ GROUPS = [
 FIELDS = {(s, k): kind for _, _, _, fs in GROUPS for s, k, _, kind, _ in fs}
 DEFAULTS = {
     ("autopilot", "enabled"): False,
-    ("autopilot", "mode"): "act",
+    ("autopilot", "mode"): "quiet",
+    ("ical", "days_ahead"): 21,
     ("ai", "claude_fallback"): False,
     ("cloud", "enabled"): False,
 }
@@ -331,10 +416,10 @@ def clean(section: str, key: str, value):
         raise ValueError("Must start with http:// or https://")
     if (section, key) == ("cloud", "url") and v and not v.startswith("https://"):
         raise ValueError("A cloud model needs https://, so your key isn't sent in the clear")
-    if (section, key) == ("carmen", "ics_url") and v:
+    if section == "ical" and v:
         v = re.sub(r"^webcal://", "https://", v)
-        if not re.fullmatch(r"https://\S+\.ics(\?\S*)?", v):
-            raise ValueError("Should start with https:// and end in .ics")
+        if not re.fullmatch(r"https://[^\s/]+/\S+", v):
+            raise ValueError("Should start with https:// or webcal://")
     if (section, key) == ("notion", "database_id") and v:
         m = re.search(
             r"[0-9a-f]{32}", v.split("?")[0].replace("-", "").lower()
@@ -396,7 +481,13 @@ def test(what: str, cfg: dict) -> dict:
 
     if what == "models":
         return _test_models(cfg)
-    run = {"carmen": sources.fetch_carmen, "notion": sources.fetch_notion, "google": sources.calendar}.get(what)
+    if what == "ical":
+        items, errors = sources.fetch_ical(cfg)
+        n = sum(x["source"] == "canvas" for x in items)
+        if errors:
+            return {"ok": False, "message": "; ".join(errors).capitalize()}
+        return {"ok": True, "message": f"Works: {n} assignments and {len(items) - n} events coming up"}
+    run = {"notion": sources.fetch_notion, "google": sources.calendar}.get(what)
     if not run:
         raise ValueError("Nothing to test there")
     try:
@@ -464,7 +555,7 @@ def test_connection(what: str):
 @router.get("/api/setup")
 def setup():
     """Which sources are connected (booleans only, never the values)."""
-    from . import llm
+    from . import llm, sources
     from .sources import EXPIRED, TOKEN
 
     cfg = load()
@@ -476,7 +567,7 @@ def setup():
         "google": TOKEN.exists(),
         "google_expired": EXPIRED in str(errors.get("calendar", "")),
         "google_creds": resolve(cfg["google"]["credentials_file"]).exists(),
-        "carmen": bool(cfg["carmen"].get("ics_url") or cfg["carmen"].get("api_token")),
+        "ical": bool(sources.ical_links(cfg)),
         "notion": bool(cfg["notion"].get("token") and cfg["notion"].get("database_id")),
         "google_auth": loops.STATUS["google_auth"],
         "name": (cfg.get("you", {}).get("name") or "").strip(),

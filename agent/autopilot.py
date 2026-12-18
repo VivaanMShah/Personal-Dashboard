@@ -14,9 +14,11 @@ the page (seen()), or the US market opens or closes. Then three steps:
                   research (Hermes note on a symbol) · draft_reply (Hermes writes a draft; never sent) · notify (alert, respects
                   focus + quiet hours) · arrange (reorders Today by what matters now) · brief (rewrite the brief) · refresh.
 
-Never trades, never sends email, never touches Notion/Carmen. Daily caps per action type. [autopilot] in config.toml:
+Never trades, never sends email, never touches Notion. Daily caps per action type. [autopilot] in config.toml:
     enabled = true
-    mode = "act"        # "suggest": everything except insight/idea/arrange becomes an idea you accept
+    mode = "quiet"      # default. No model and no feed: it only rewrites the brief and sends a catch-up when you come back
+    mode = "suggest"    # everything except insight/idea/arrange becomes an idea you accept
+    mode = "act"        # does all of the above on its own
 It also takes over the clock jobs: the 7am/market-time routines, the 2:30am research and Sunday review (jobs.py) and
 the 24h deadline reminder (routines keep only the last-resort stage as a safety net).
 """
@@ -31,7 +33,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from . import config
-from .config import DATA, ROOT, load
+from .config import DATA, load
 
 FILE = DATA / "autopilot.json"
 _lock = threading.RLock()
@@ -60,6 +62,7 @@ RANKED = (
     "calendar",
     "alerts",
 )  # Today cards the agent orders (below Now/Decisions/Agent)
+MODES = ("quiet", "suggest", "act")
 THINK_AT = 1.0  # summed salience that makes it think
 BIG = 0.8  # one event this big is enough
 AWAY_H = 4  # idle this long, then active again = "you're back"
@@ -106,7 +109,7 @@ def settings(cfg=None) -> dict:
     a = (cfg if cfg is not None else load()).get("autopilot", {})
     return {
         "enabled": bool(a.get("enabled", False)),
-        "mode": a.get("mode", "act") if a.get("mode") in ("act", "suggest") else "act",
+        "mode": a.get("mode") if a.get("mode") in MODES else "quiet",
     }
 
 
@@ -676,6 +679,45 @@ def playbook(events: list, snap: dict, st: dict) -> list[dict]:
     return acts
 
 
+def quiet_playbook(events: list, snap: dict) -> list[dict]:
+    """Quiet mode: nothing until you come back, then a fresh brief and (after a long gap) one catch-up alert."""
+    back = next((e for e in events if e["kind"] == "back"), None)
+    if not back:
+        return []
+    acts = [{"type": "brief", "ref": back["key"]}]
+    if back["away_h"] >= 6:
+        acts.append(
+            {
+                "type": "notify",
+                "kind": "routine",
+                "title": f"Catch-up · {datetime.now():%a %b %d}",
+                "text": due_summary(snap),
+                "brief": True,
+                "ref": back["key"],
+            }
+        )
+    return acts
+
+
+def due_summary(snap: dict, now: datetime | None = None) -> str:
+    """ "1 overdue, 2 due today: HW 5, Lab 3"."""
+    now = now or datetime.now()
+    late, today = [], []
+    for t in snap.get("tasks", []):
+        d = _parse_dt(t.get("due"))
+        if not d:
+            continue
+        d = d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+        if d < now:
+            late.append(t["title"])
+        elif d.date() == now.date():
+            today.append(t["title"])
+    if not late and not today:
+        return "Nothing due today."
+    parts = ([f"{len(late)} overdue"] if late else []) + ([f"{len(today)} due today"] if today else [])
+    return f"{', '.join(parts)}: {', '.join((late + today)[:4])}"
+
+
 def _soon_iso(hours_left: float) -> str:
     return (datetime.now() + timedelta(hours=min(max(hours_left / 3, 1), 24))).strftime("%Y-%m-%dT%H:%M")
 
@@ -1016,8 +1058,10 @@ def step(snap=None, now=None, cfg=None, idle=None, extra=None, use_model=True) -
         return {"events": evs, "acted": acted}
     STATUS["thinking"] = True
     try:  # 2. think (the model can take a minute; the page and Undo keep working meanwhile)
-        plan = [x for x in (valid(a, snap, held) for a in playbook(events, snap, st)) if x]
-        if use_model:
+        mode = settings(cfg)["mode"]
+        rules = quiet_playbook(events, snap) if mode == "quiet" else playbook(events, snap, st)
+        plan = [x for x in (valid(a, snap, held) for a in rules) if x]
+        if use_model and mode != "quiet":
             try:
                 extra_acts = [
                     x for x in (valid(a, snap, held) for a in model_actions(events, snap, st, plan, cfg)) if x
@@ -1028,7 +1072,6 @@ def step(snap=None, now=None, cfg=None, idle=None, extra=None, use_model=True) -
                 STATUS["model"] = "ok"
             except Exception as e:  # model off or confused: the rules still ran
                 STATUS["model"] = f"skipped: {str(e)[:160]}"
-        mode = settings(cfg)["mode"]
         with _lock:  # 3. act
             st = load_state()
             for a in plan:
@@ -1100,7 +1143,7 @@ def view(limit=40) -> dict:
     cfg = load()
     return {
         "feed": st["feed"][:limit],
-        "layout": st["layout"],
+        "layout": None if settings(cfg)["mode"] == "quiet" else st["layout"],
         "pending": st["pending"][-10:],
         "last_think": st["last_think"],
         "settings": settings(cfg),
@@ -1195,20 +1238,9 @@ class ModeIn(BaseModel):
 
 @router.post("/api/autopilot/mode")
 def set_mode(m: ModeIn):
-    if m.mode not in ("act", "suggest"):
-        raise HTTPException(400, "act or suggest")
-    p = ROOT / "config.toml"
-    t = p.read_text(encoding="utf-8")
-    sec = re.search(r"^\[autopilot\][^\[]*", t, re.M)
-    if not sec:
-        raise HTTPException(400, "no [autopilot] section in config.toml")
-    body = sec.group(0)
-    nb = (
-        re.sub(r"^mode\s*=.*$", f'mode = "{m.mode}"', body, flags=re.M)
-        if re.search(r"^mode\s*=", body, re.M)
-        else body.rstrip() + f'\nmode = "{m.mode}"\n'
-    )
-    p.write_text(t.replace(body, nb), encoding="utf-8")
+    if m.mode not in MODES:
+        raise HTTPException(400, "quiet, suggest or act")
+    config.set_value("autopilot", "mode", m.mode)
     return settings()
 
 

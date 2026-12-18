@@ -141,11 +141,7 @@ function Filings({ d, reload }) {
           <Rerun what="filings" onDone={reload} />
         </span>
       </h2>
-      {blocked && (
-        <div className="dk-hint">
-          SEC asks for a contact. Set <code>[invest] sec_user_agent = "Your Name you@mail.com"</code> in config.toml.
-        </div>
-      )}
+      {blocked && <div className="dk-hint">SEC asks for a contact. Add yours in Settings &gt; Agent.</div>}
       {!items.length && !blocked && (
         <div className="empty">{d?.checked ? "No filings in the last 30 days." : "Not checked yet."}</div>
       )}

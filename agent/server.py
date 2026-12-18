@@ -36,6 +36,7 @@ PAGE = ROOT / "web-next" / "out"
 
 @asynccontextmanager
 async def _lifespan(_app):
+    config.move_secrets()
     loops.start()
     yield
 

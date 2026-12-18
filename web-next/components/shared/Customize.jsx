@@ -221,7 +221,7 @@ export default function Customize({ open, onClose, onSettings }) {
                     />
                   ))}
                 </div>
-                <div className="cz-hint">Drag and resize them with Edit layout on Today.</div>
+                <div className="cz-hint">Drag them around with edit layout at the bottom of Today.</div>
               </section>
               <section>
                 <div className="cz-sub">Markets</div>

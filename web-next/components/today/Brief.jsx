@@ -125,7 +125,7 @@ function Priorities({ items, tasks, now }) {
                 href={t.url}
                 target="_blank"
                 rel="noreferrer"
-                title={t.source === "notion" ? "Open in Notion" : "Open in Carmen"}
+                title={t.source === "notion" ? "Open in Notion" : "Open it"}
               >
                 {body}
               </a>
@@ -170,7 +170,7 @@ function ago(at, now) {
   return `${Math.round(m / 1440)}d ago`;
 }
 
-export default function Brief({ brief, S, onRegenerate, regenerating, children }) {
+export default function Brief({ brief, S, onRegenerate, regenerating, priorities = true, children }) {
   const [now, setNow] = useState(() => new Date());
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
@@ -221,7 +221,7 @@ export default function Brief({ brief, S, onRegenerate, regenerating, children }
 
       {!collapsed && (
         <div className="bf-body">
-          {sections.today && (
+          {priorities && sections.today && (
             <Section icon="✓" title="Priorities" cls="bf-today">
               <Priorities items={sections.today.items} tasks={tasks} now={now} />
             </Section>

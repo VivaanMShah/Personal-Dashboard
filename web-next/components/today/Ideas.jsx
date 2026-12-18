@@ -1,5 +1,5 @@
 "use client";
-// "Ideas for right now": written by your local model (Basalt). If it's off, the last ideas stay up.
+// Ideas: written by your local model, only when you ask for them. Today's stay up until tomorrow.
 // Each idea has a kind, a short title, the why, and (often) a one-click action with a preview of what it does.
 import { useEffect, useState } from "react";
 import { api } from "../shared/api";
@@ -43,7 +43,7 @@ function ago(at) {
   return m < 1 ? "just now" : m < 60 ? `${m}m ago` : `${Math.round(m / 60)}h ago`;
 }
 
-export default function Ideas({ reload, embedded = false, skip = [] }) {
+export default function Ideas({ reload, embedded = false, skip = [], tasks }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -92,8 +92,14 @@ export default function Ideas({ reload, embedded = false, skip = [] }) {
   };
 
   // ideas about work you've already finished aren't useful any more
+  const gone = (a) =>
+    !!tasks &&
+    ["reschedule", "complete_task"].includes(a?.type) &&
+    !tasks.some((t) => t.source === "mine" && t.id === a.id);
   const stale = (it) =>
-    !it.done && skip.some((t) => t && [it.title, it.text, it.action?.title].some((x) => (x || "").includes(t)));
+    !it.done &&
+    (gone(it.action) ||
+      skip.some((t) => t && [it.title, it.text, it.action?.title].some((x) => (x || "").includes(t))));
   const items = (data?.items || []).map((it, i) => ({ ...it, i })).filter((it) => !hidden.has(it.text) && !stale(it));
   const src = data?.source;
 
@@ -104,8 +110,8 @@ export default function Ideas({ reload, embedded = false, skip = [] }) {
       <H className={embedded ? "bf-h" : undefined}>
         <span className={embedded ? "bf-ic" : "ic"}>⚡</span>Ideas
         <span className="r" title={src ? `${src.model}${data?.at ? ` · ${ago(data.at)}` : ""}` : ""}>
-          <button className="cz-b" onClick={() => load(true)} disabled={busy} title="New ideas">
-            {busy ? <span className="spin" /> : "↻"}
+          <button className="btn sm" onClick={() => load(true)} disabled={busy}>
+            {busy ? <span className="spin" /> : data?.at ? "New ideas" : "Get ideas"}
           </button>
         </span>
       </H>
@@ -120,7 +126,7 @@ export default function Ideas({ reload, embedded = false, skip = [] }) {
       )}
 
       <div className="idea-list">
-        {items.map((it) => {
+        {items.slice(0, 3).map((it) => {
           const k = KIND[it.kind] || KIND.next;
           return (
             <div key={it.i} className={`idea ${it.done ? "done" : ""}`} style={{ "--k": k.color }}>
@@ -128,14 +134,15 @@ export default function Ideas({ reload, embedded = false, skip = [] }) {
                 {it.done ? "✓" : k.icon}
               </span>
               <div className="idea-b">
-                {it.title ? <b title={it.text}>{it.title}</b> : <p>{it.text}</p>}
+                {it.title && <b>{it.title}</b>}
+                {!it.done && <p title={it.text}>{it.action ? preview(it.action) || it.text : it.text}</p>}
                 {it.done ? (
                   <div className="idea-ok">{it.done}</div>
                 ) : (
                   it.action && (
                     <div className="idea-act">
                       <button className="btn sm acc" onClick={() => accept(it.i)} disabled={doing === it.i}>
-                        {doing === it.i ? "Adding…" : it.action.type === "add_task" ? "Add to Notion" : "Do it"}
+                        {doing === it.i ? "Adding…" : it.action.type === "add_task" ? "Add task" : "Do it"}
                       </button>
                     </div>
                   )
@@ -149,7 +156,9 @@ export default function Ideas({ reload, embedded = false, skip = [] }) {
             </div>
           );
         })}
-        {data && !items.length && !busy && <div className="empty">All caught up.</div>}
+        {data && !items.length && !busy && (data.at || data.note) && (
+          <div className="empty">{data.note || "Nothing worth suggesting right now."}</div>
+        )}
       </div>
     </Wrap>
   );

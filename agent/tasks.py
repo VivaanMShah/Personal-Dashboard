@@ -1,5 +1,5 @@
 """Your own tasks, kept in SQLite (data/tasks.db), plus the routes for the Tasks card: adding, finishing and undoing
-tasks, hiding Carmen or Notion items you've already handed in, and editing Notion tasks.
+tasks, hiding Canvas or Notion items you've already handed in, and editing Notion tasks.
 """
 
 import re
@@ -42,7 +42,7 @@ def _dconn():
 
 
 def task_key(t) -> str:
-    """Stable id for a Carmen/Notion/calendar item (they have no id we can rely on)."""
+    """Stable id for a Canvas/Notion item (they have no id we can rely on)."""
     return f"{t.get('source', '')}|{t.get('title', '')}|{(t.get('due') or '')[:16]}"
 
 
@@ -108,6 +108,23 @@ def set_due(task_id, due):
         c.execute("UPDATE tasks SET due = ? WHERE id = ?", (due or None, task_id))
 
 
+def update_task(task_id, **fields) -> bool:
+    """Change any of title, due, priority. False when there's no such task."""
+    fields = {k: v for k, v in fields.items() if k in ("title", "due", "priority")}
+    if not fields:
+        return True
+    with _conn() as c:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        return c.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*fields.values(), task_id)).rowcount > 0
+
+
+def finished(limit=20):
+    """Your own finished tasks, newest first (the Done view)."""
+    with _conn() as c:
+        q = "SELECT * FROM tasks WHERE done = 1 ORDER BY completed DESC LIMIT ?"
+        return [{**dict(r), "source": "mine"} for r in c.execute(q, (limit,))]
+
+
 def done_today():
     """Tasks you finished today (for the progress ring)."""
     today = datetime.now().date().isoformat()
@@ -126,7 +143,7 @@ class DismissIn(BaseModel):
 
 @router.post("/api/tasks/dismiss")
 def api_dismiss(d: DismissIn):
-    """Mark a Carmen/Notion item as submitted (the calendar feed can't tell us)."""
+    """Mark a Canvas/Notion item as submitted (the calendar feed can't tell us)."""
     dismiss(d.key, d.title)
     return {"ok": True}
 
@@ -148,6 +165,33 @@ def add(t: TaskIn):
     if not t.title.strip():
         raise HTTPException(400, "empty title")
     return {"id": add_task(t.title, t.due, t.priority)}
+
+
+@router.get("/api/tasks/done")
+def done_list():
+    return {"tasks": finished()}
+
+
+DUE = r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?"
+
+
+@router.patch("/api/tasks/{task_id}")
+def edit(task_id: int, body: dict):
+    """Edit one of your own tasks: any of title, due (YYYY-MM-DD[THH:MM] or null), priority (1 high, 2 normal)."""
+    f = {}
+    if "title" in body:
+        f["title"] = str(body["title"] or "").strip()
+        if not f["title"]:
+            raise HTTPException(400, "empty title")
+    if "due" in body:
+        f["due"] = body["due"] or None
+        if f["due"] and not re.fullmatch(DUE, str(f["due"])):
+            raise HTTPException(400, "due looks like 2026-12-05 or 2026-12-05T17:00")
+    if "priority" in body:
+        f["priority"] = 1 if body["priority"] == 1 else 2
+    if not update_task(task_id, **f):
+        raise HTTPException(404, "no such task")
+    return {"ok": True}
 
 
 @router.post("/api/tasks/{task_id}/done")
@@ -220,7 +264,7 @@ def notion_edit(page_id: str, body: dict):
     """Edit a Notion task from the timeline: any of title, due (YYYY-MM-DD[THH:MM] or null), status, priority, type."""
     _check_page_id(page_id)
     due = body.get("due", ...)
-    if due not in (..., None) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?", str(due)):
+    if due not in (..., None) and not re.fullmatch(DUE, str(due)):
         raise HTTPException(400, "due looks like 2026-12-05 or 2026-12-05T17:00")
     _notion_call(
         sources.update,

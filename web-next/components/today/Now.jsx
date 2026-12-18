@@ -1,5 +1,5 @@
 "use client";
-// Now: the one next thing (a decision, an overdue task, a meeting soon, the next deadline) and a focus timer.
+// Now: the one next thing (a meeting soon, something due today, a decision, an overdue task) and a focus timer.
 // Focus runs on the PC (agent/focus.py via /api/focus/*): silences Windows notifications, minimizes windows, holds alerts until
 // you're done, optionally closes [focus] close_apps and opens the task's link; all undone at the end. Logged to history.
 import { useEffect, useState } from "react";
@@ -17,7 +17,7 @@ const LENGTHS = [15, 25, 50, 90];
 function pickNext(S, decisions) {
   const now = new Date();
   const tasks = (S?.tasks || []).map((t) => ({ t, d: due(t.due) }));
-  const overdue = tasks.filter((x) => x.d && x.d < now).sort((a, b) => a.d - b.d)[0];
+  const overdue = tasks.filter((x) => x.d && x.d < now).sort((a, b) => b.d - a.d)[0]; // the latest, not the stalest
   const soon = (S?.calendar || [])
     .map((e) => ({ e, d: due(e.due) }))
     .filter((x) => x.d && x.d > now && x.d - now < 2 * 36e5)
@@ -25,8 +25,9 @@ function pickNext(S, decisions) {
   const next = tasks.filter((x) => x.d && x.d >= now).sort((a, b) => a.d - b.d)[0];
   const dec = (decisions || [])[0];
   if (soon) return { kind: "Coming up", title: soon.e.title, when: soon.d, url: soon.e.url };
-  if (overdue) return { kind: "Overdue", title: overdue.t.title, when: overdue.d, task: overdue.t };
+  if (next && next.d - now < 864e5) return { kind: "Next", title: next.t.title, when: next.d, task: next.t };
   if (dec) return { kind: "Decide", title: dec.title, sub: dec.why };
+  if (overdue) return { kind: "Overdue", title: overdue.t.title, when: overdue.d, task: overdue.t };
   if (next) return { kind: "Next", title: next.t.title, when: next.d, task: next.t };
   const any = (S?.tasks || [])[0];
   return any
@@ -121,110 +122,119 @@ export default function Now({ S, reload }) {
         .catch(() => {});
   });
   const doneTask = async () => {
-    if (!n.task) return;
-    await api(`/api/tasks/${n.task.id}/done`, "POST", {}).catch(() => {});
+    const t = n.task;
+    if (!t) return;
+    setErr("");
+    try {
+      if (t.source === "notion") await api(`/api/notion/tasks/${t.id}/status`, "POST", {});
+      else if (t.source === "mine") await api(`/api/tasks/${t.id}/done`, "POST", {});
+      else await api("/api/tasks/dismiss", "POST", { key: t.key, title: t.title }); // Canvas: you handed it in
+    } catch (e) {
+      setErr(`Couldn't mark it done: ${e.message}`);
+    }
     reload && reload();
   };
 
   const body = (
     <>
-      <div className="now-k">
-        {focus ? "Focusing" : n.kind}
-        {n.when && !focus ? ` · ${rel(n.when)}` : ""}
-      </div>
-      <div className="now-t">
-        {focus ? (
-          focus.title
-        ) : n.url ? (
-          <a href={n.url} target="_blank" rel="noreferrer">
-            {n.title}
-          </a>
-        ) : (
-          n.title
+      <div className="now-what">
+        <div className="now-k">
+          {focus ? "Focusing" : n.kind}
+          {n.when && !focus ? ` · ${rel(n.when)}` : ""}
+        </div>
+        <div className="now-t">
+          {focus ? (
+            focus.title
+          ) : n.url ? (
+            <a href={n.url} target="_blank" rel="noreferrer">
+              {n.title}
+            </a>
+          ) : (
+            n.title
+          )}
+        </div>
+        {!focus && n.sub && <div className="dim s now-sub">{n.sub}</div>}
+        {stats?.week_min > 0 && !focus && (
+          <div className="dim s now-st">
+            Focused {stats.today_min ? `${stats.today_min}m today · ` : ""}
+            {stats.week_min}m this week
+          </div>
         )}
       </div>
-      {!focus && n.sub && <div className="dim s now-sub">{n.sub}</div>}
-      {focus ? (
-        <>
-          <div className="now-timer">{fmtLeft(left)}</div>
-          <div className="now-bar">
-            <i style={{ width: `${Math.min(100, 100 - (left / (focus.minutes * 6e4)) * 100)}%` }} />
-          </div>
-          {!!focus.did?.length && (
-            <div className="now-did dim s">
-              {focus.did.join(" · ")}
-              {focus.held?.length ? ` · ${focus.held.length} held` : ""}
+      <div className="now-do">
+        {focus ? (
+          <>
+            <div className="now-timer">{fmtLeft(left)}</div>
+            <div className="now-bar">
+              <i style={{ width: `${Math.min(100, 100 - (left / (focus.minutes * 6e4)) * 100)}%` }} />
             </div>
-          )}
-          <div className="now-a">
-            <button className="btn sm" onClick={() => stop(false)}>
-              Stop
-            </button>
-            <button className="btn sm acc" onClick={() => stop(true)}>
-              Done early
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="now-a">
-          <div className="seg">
-            {LENGTHS.map((m) => (
-              <button key={m} className={len === m ? "on" : ""} onClick={() => setLen(m)}>
-                {m}m
+            {!!focus.did?.length && (
+              <div className="now-did dim s">
+                {focus.did.join(" · ")}
+                {focus.held?.length ? ` · ${focus.held.length} held` : ""}
+              </div>
+            )}
+            <div className="now-a">
+              <button className="btn sm" onClick={() => stop(false)}>
+                Stop
               </button>
-            ))}
-          </div>
-          <button className="btn sm acc" onClick={start}>
-            Start focus
-          </button>
-          {n.task && (
-            <button className="btn sm" onClick={doneTask}>
-              Mark done
+              <button className="btn sm acc" onClick={() => stop(true)}>
+                Done early
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="now-a">
+            <div className="seg">
+              {LENGTHS.map((m) => (
+                <button key={m} className={len === m ? "on" : ""} onClick={() => setLen(m)}>
+                  {m}m
+                </button>
+              ))}
+            </div>
+            <button className="btn sm acc" onClick={start}>
+              Start focus
             </button>
-          )}
-          <button className="link now-ob" onClick={() => setShowOpts(!showOpts)} aria-expanded={showOpts}>
-            on this PC ▾
-          </button>
-        </div>
-      )}
-      {!focus && showOpts && (
-        <div className="now-opts">
-          {OPTS.map(([k, l]) => (
-            <label key={k} className="s">
-              <input type="checkbox" checked={!!opts[k]} onChange={(e) => setOpt(k, e.target.checked)} /> {l}
-              {k === "close" && (
-                <span className="dim">
-                  {" "}
-                  ({stats?.close_apps?.length ? stats.close_apps.join(", ") : "set [focus] close_apps in config.toml"})
-                </span>
-              )}
-            </label>
-          ))}
-          <div className="dim s">Everything is undone when focus ends. Deadlines and meetings still come through.</div>
-        </div>
-      )}
-      {err && <div className="down s">{err}</div>}
-      {stats && (
-        <div className="dim s now-st">
-          Focused {stats.today_min}m today ({stats.sessions_today} sessions) · {stats.week_min}m this week
-        </div>
-      )}
+            {n.task && (
+              <button className="btn sm" onClick={doneTask}>
+                Mark done
+              </button>
+            )}
+            <button className="link now-ob" onClick={() => setShowOpts(!showOpts)} aria-expanded={showOpts}>
+              Options
+            </button>
+            <button className="link now-ob" onClick={() => setFull(true)}>
+              Full screen
+            </button>
+          </div>
+        )}
+        {!focus && showOpts && (
+          <div className="now-opts">
+            {OPTS.map(([k, l]) => (
+              <label key={k} className="s">
+                <input type="checkbox" checked={!!opts[k]} onChange={(e) => setOpt(k, e.target.checked)} /> {l}
+                {k === "close" && (
+                  <span className="dim">
+                    {" "}
+                    ({stats?.close_apps?.length ? stats.close_apps.join(", ") : "set [focus] close_apps in config.toml"}
+                    )
+                  </span>
+                )}
+              </label>
+            ))}
+            <div className="dim s">
+              Everything is undone when focus ends. Deadlines and meetings still come through.
+            </div>
+          </div>
+        )}
+        {err && <div className="down s">{err}</div>}
+      </div>
     </>
   );
 
   return (
     <>
-      <section className={`card now ${focus ? "on" : ""}`}>
-        <h2>
-          <span className="ic">●</span>Now
-          <span className="r">
-            <button className="link" onClick={() => setFull(true)}>
-              full screen
-            </button>
-          </span>
-        </h2>
-        {body}
-      </section>
+      <section className={`card now ${focus ? "on" : ""}`}>{body}</section>
       {full && (
         <div className="now-full" onClick={(e) => e.target === e.currentTarget && setFull(false)}>
           <div className="now-full-in">

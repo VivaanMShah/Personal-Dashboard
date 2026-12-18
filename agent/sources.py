@@ -2,7 +2,7 @@
 
 fetch_market   quotes from Yahoo Finance (no key)
 fetch_news     headlines from RSS feeds
-fetch_carmen   Carmen (Canvas) assignments
+fetch_ical     iCal links: Canvas assignments as tasks, everything else as calendar events
 fetch_notion   tasks from your Notion database; create(), update() and set_status() edit them
 calendar       Google Calendar events (read-only)
 gmail          unread Gmail (read-only)
@@ -168,8 +168,8 @@ def fetch_news(feeds, per_feed=6):
     return out, errors
 
 
-# --- Carmen (Canvas) ---
-# Guess what kind of work an item is from its title (the .ics feed has no type).
+# --- Calendars (iCal links) ---
+# Guess what kind of work an item is from its title (a calendar feed has no type).
 KINDS = [
     ("exam", r"\b(exam|midterm|final)\b"),
     ("quiz", r"\bquiz"),
@@ -179,12 +179,12 @@ KINDS = [
     ("reading", r"\bread(ing)?\b|\bchapter\b"),
     ("discussion", r"\bdiscussion|\breply"),
 ]
+ICAL_LINKS = ("canvas", "calendar", "calendar_2")  # the [ical] keys that hold links
+CANVAS_UID = re.compile(r"^event-(sub-)?assignment")  # how Canvas marks an assignment, as opposed to an event
+_feeds = {}  # link -> its last good calendar, used while that link is down
 
 
-def kind_of(title: str, plannable_type: str = "") -> str:
-    pt = (plannable_type or "").lower()
-    if pt in ("quiz", "discussion_topic"):
-        return "quiz" if pt == "quiz" else "discussion"
+def kind_of(title: str) -> str:
     t = (title or "").lower()
     for k, pat in KINDS:
         if re.search(pat, t):
@@ -192,84 +192,135 @@ def kind_of(title: str, plannable_type: str = "") -> str:
     return "assignment"
 
 
-def fetch_carmen(cfg):
-    c = cfg["carmen"]
-    if c.get("api_token"):
-        return _api(c)
-    if c.get("ics_url"):
-        return _ics(c)
-    raise RuntimeError("Carmen not set up (add ics_url or api_token to config.toml)")
+def ical_links(cfg) -> list[str]:
+    c = cfg.get("ical", {})
+    return [c[k] for k in ICAL_LINKS if c.get(k)]
 
 
-def _api(c):
-    now = datetime.now(UTC)
-    start = now - timedelta(days=7)  # catch work that's past due but still missing
-    end = now + timedelta(days=c.get("days_ahead", 21))
-    r = requests.get(
-        f"{c['base_url'].rstrip('/')}/api/v1/planner/items",
-        headers={"Authorization": f"Bearer {c['api_token']}"},
-        params={"start_date": start.isoformat(), "end_date": end.isoformat(), "per_page": 50},
-        timeout=20,
-    )
-    r.raise_for_status()
-    out = []
-    for it in r.json():
-        sub = it.get("submissions") or {}
-        if isinstance(sub, dict) and (sub.get("submitted") or sub.get("excused")):
-            continue
-        p = it.get("plannable") or {}
-        due = p.get("due_at") or it.get("plannable_date")
-        missing = isinstance(sub, dict) and bool(sub.get("missing"))
-        if due and due < now.isoformat() and not missing:
-            continue  # past and not flagged missing: nothing to do
-        out.append(
-            {
-                "source": "carmen",
-                "title": p.get("title", "?"),
-                "course": it.get("context_name", ""),
-                "due": due,
-                "url": c["base_url"].rstrip("/") + it.get("html_url", ""),
-                "kind": kind_of(p.get("title", ""), it.get("plannable_type", "")),
-                "points": p.get("points_possible"),
-                "missing": missing,
-            }
-        )
-    return sorted(out, key=lambda x: x["due"] or "")
-
-
-def _ics(c):
+def fetch_ical(cfg):
+    """Every iCal link: (items, errors). Canvas assignments come back as tasks (source "canvas"), the rest as events
+    (source "calendar"). One bad link doesn't hide the others, and errors never contain the (private) link."""
     from icalendar import Calendar
 
-    r = requests.get(c["ics_url"], timeout=20)
-    r.raise_for_status()
-    cal = Calendar.from_ical(r.content)
-    now = datetime.now(UTC)
-    end = now + timedelta(days=c.get("days_ahead", 21))
+    out, errors = [], []
+    for n, url in enumerate(ical_links(cfg), 1):
+        try:
+            r = requests.get(url, timeout=20)
+            r.raise_for_status()
+            _feeds[url] = Calendar.from_ical(r.content)
+        except requests.HTTPError as e:
+            errors.append(f"link {n}: error {e.response.status_code}")
+        except requests.RequestException:
+            errors.append(f"link {n}: couldn't reach it")
+        except ValueError:
+            errors.append(f"link {n}: that isn't an iCal calendar")
+        if url in _feeds:
+            out += _read_ical(_feeds[url], cfg)
+    return sorted(out, key=lambda x: x["due"]), errors
+
+
+def _read_ical(cal, cfg, now=None):
+    now = now or datetime.now(UTC)
+    c = cfg.get("ical", {})
+    work_from = now - timedelta(hours=c.get("keep_past_hours", 48))  # so the page can ask "did you hand it in?"
+    work_to = now + timedelta(days=c.get("days_ahead", 21))
+    events_to = now + timedelta(days=cfg.get("google", {}).get("calendar_days_ahead", 7))
+    name = str(cal.get("X-WR-CALNAME", "") or "Calendar")
+    events = [e for e in cal.walk("VEVENT") if e.get("DTSTART")]
+    moved = {}  # uid -> the original times of single occurrences that were edited
+    for e in events:
+        if e.get("RECURRENCE-ID"):
+            moved.setdefault(str(e.get("UID")), set()).add(_wall(e["RECURRENCE-ID"].dt, e["DTSTART"].dt))
     out = []
-    for ev in cal.walk("VEVENT"):
-        dt = ev.get("DTSTART").dt
-        if isinstance(dt, date) and not isinstance(dt, datetime):
-            dt = datetime(dt.year, dt.month, dt.day, 23, 59, tzinfo=UTC)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=UTC)
-        # keep just-passed deadlines for a while so the page can ask "did you hand it in?"
-        if not (now - timedelta(hours=c.get("keep_past_hours", 48)) <= dt <= end):
+    for e in events:
+        if str(e.get("STATUS", "")).upper() == "CANCELLED":
             continue
-        summary = str(ev.get("SUMMARY", "?"))
-        course = ""
-        if summary.endswith("]") and "[" in summary:  # Canvas format: "HW 5 [CSE 2221]"
-            summary, course = summary[: summary.rfind("[")].strip(), summary[summary.rfind("[") + 1 : -1]
-        out.append(
-            {
-                "source": "carmen",
-                "title": summary,
-                "course": course,
-                "due": dt.isoformat(),
-                "url": str(ev.get("URL", "")),
-                "kind": kind_of(summary),
-            }
+        uid, title = str(e.get("UID", "")), str(e.get("SUMMARY") or "(no title)")
+        start, url = e["DTSTART"].dt, str(e.get("URL", ""))
+        if CANVAS_UID.match(uid):
+            item = canvas_task(title, start, url)
+            if work_from <= datetime.fromisoformat(item["due"]) <= work_to:
+                out.append({**item, "uid": uid, "via": "ical"})
+            continue
+        length = _length(e, start)
+        for s in _occurrences(e, start, now - length, events_to, moved.get(uid, set())):
+            if _aware(s) + length > now and _aware(s) <= events_to:
+                out.append(
+                    {
+                        "source": "calendar",
+                        "title": title,
+                        "due": s.isoformat(),
+                        "url": url,
+                        "where": str(e.get("LOCATION", "")),
+                        "calendar": name,
+                        "uid": uid,
+                        "via": "ical",
+                    }
+                )
+    return out
+
+
+def canvas_task(title, start, url):
+    """A Canvas calendar entry as a task. Titles look like "HW 5 [CSE 2221]"; an all-day one is due at 11:59 PM."""
+    course = ""
+    if title.endswith("]") and "[" in title:
+        title, course = title[: title.rfind("[")].strip(), title[title.rfind("[") + 1 : -1]
+    if not isinstance(start, datetime):
+        start = datetime(start.year, start.month, start.day, 23, 59)
+    return {
+        "source": "canvas",
+        "title": title,
+        "course": course,
+        "due": start.astimezone().isoformat(),
+        "url": url,
+        "kind": kind_of(title),
+    }
+
+
+def _aware(d) -> datetime:
+    """A date or a time without a timezone means this PC's local time."""
+    return (d if isinstance(d, datetime) else datetime(d.year, d.month, d.day)).astimezone()
+
+
+def _length(e, start) -> timedelta:
+    if e.get("DTEND"):
+        return max(_aware(e["DTEND"].dt) - _aware(start), timedelta(0))
+    if e.get("DURATION"):
+        return e["DURATION"].dt
+    return timedelta(0) if isinstance(start, datetime) else timedelta(days=1)
+
+
+def _wall(v, start) -> datetime:
+    """A time on the event's own clock, without a timezone, so "9am every Monday" stays 9am when the clocks change."""
+    if not isinstance(v, datetime):
+        return datetime(v.year, v.month, v.day)
+    tz = start.tzinfo if isinstance(start, datetime) else None
+    return (v.astimezone(tz) if v.tzinfo and tz else v).replace(tzinfo=None)
+
+
+def _occurrences(e, start, lo, hi, skip):
+    """The event's start times between lo and hi (just its own start when it doesn't repeat)."""
+    if not e.get("RRULE"):
+        return [start]
+    from dateutil.rrule import rrulestr
+
+    rule = dict(e["RRULE"])
+    until = (rule.pop("UNTIL", None) or [None])[0]
+    if until:
+        until = (
+            _wall(until, start) if isinstance(until, datetime) else datetime(until.year, until.month, until.day, 23, 59)
         )
-    return sorted(out, key=lambda x: x["due"])
+    text = ";".join(f"{k}={','.join(str(x) for x in (v if isinstance(v, list) else [v]))}" for k, v in rule.items())
+    first = _wall(start, start)
+    ex = e.get("EXDATE") or []
+    skip = skip | {_wall(d.dt, start) for x in (ex if isinstance(ex, list) else [ex]) for d in x.dts}
+    out = []
+    day = timedelta(days=1)  # a day of slack each side: the caller checks the exact times
+    for w in rrulestr(text, dtstart=first).between(_wall(lo, start) - day, _wall(hi, start) + day, inc=True):
+        if w in skip or (until and w > until):
+            continue
+        out.append(w.replace(tzinfo=start.tzinfo) if isinstance(start, datetime) else w.date())
+    return out
 
 
 # --- Notion ---
@@ -526,15 +577,20 @@ def calendar(cfg):
         )
         for e in res.get("items", []):
             start = e["start"].get("dateTime") or e["start"].get("date")
-            out.append(
-                {
+            uid = e.get("iCalUID", "")
+            if CANVAS_UID.match(uid):  # a Canvas feed you added to Google Calendar
+                when = datetime.fromisoformat(start) if "T" in start else date.fromisoformat(start)
+                item = canvas_task(e.get("summary", "(no title)"), when, e.get("htmlLink"))
+            else:
+                item = {
                     "source": "calendar",
                     "title": e.get("summary", "(no title)"),
                     "due": start,
                     "url": e.get("htmlLink"),
                     "where": e.get("location", ""),
+                    "calendar": "Google",
                 }
-            )
+            out.append({**item, "uid": uid, "via": "google"})
     return sorted(out, key=lambda x: x["due"] or "")
 
 

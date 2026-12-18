@@ -33,7 +33,7 @@ DATA:
 
 
 def _fmt_due(d):
-    """ISO due (often UTC from Carmen) -> local 'YYYY-MM-DD HH:MM' so Claude doesn't report UTC times."""
+    """ISO due (often UTC) -> local 'YYYY-MM-DD HH:MM' so Claude doesn't report UTC times."""
     if not d:
         return ""
     if len(str(d)) <= 10:  # date only

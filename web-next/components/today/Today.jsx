@@ -21,6 +21,13 @@ export default function Today() {
   const [refreshing, setRefreshing] = useState(false);
   const [regen, setRegen] = useState(false);
 
+  const [setup, setSetup] = useState(null);
+  useEffect(() => {
+    api("/api/setup")
+      .then(setSetup)
+      .catch(() => {});
+  }, []);
+
   const load = () =>
     api("/api/snapshot")
       .then(setS)
@@ -113,11 +120,17 @@ export default function Today() {
     // ideas live inside the brief; if there's no brief yet they get their own card
     brief: () =>
       S.brief?.text ? (
-        <Brief brief={S.brief} S={S} onRegenerate={regenerate} regenerating={regen}>
-          <Ideas reload={load} embedded skip={finishedTitles(S.brief.text, S.tasks || [])} />
+        <Brief
+          brief={S.brief}
+          S={S}
+          onRegenerate={regenerate}
+          regenerating={regen}
+          priorities={prefs.hidden.includes("tasks")}
+        >
+          <Ideas reload={load} embedded tasks={S.tasks || []} skip={finishedTitles(S.brief.text, S.tasks || [])} />
         </Brief>
       ) : (
-        <Ideas reload={load} />
+        <Ideas reload={load} tasks={S.tasks || []} />
       ),
     tasks: () => <Tasks S={S} reload={load} />,
     calendar: () => (
@@ -159,25 +172,22 @@ export default function Today() {
       />
     ),
   };
+  const down = Object.keys(S.errors || {});
   const footer = (
-    <div className="foot">
+    <>
       Updated {S.updated ? new Date(S.updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "—"} ·{" "}
       <a href="#" onClick={refresh}>
         {refreshing ? "refreshing…" : "refresh"}
       </a>
-      {!!Object.keys(S.errors || {}).length && (
-        <span
-          className="errs"
-          title={Object.entries(S.errors)
-            .map(([k, v]) => `${k}: ${v}`)
-            .join(" | ")}
-        >
+      {!!down.length && (
+        <span className="errs" title={down.map((k) => `${k}: ${S.errors[k]}`).join(" | ")}>
           {" "}
-          · offline: {Object.keys(S.errors).join(", ")}
+          · <a href="#settings">not connected: {down.join(", ")}</a>
         </span>
       )}
-    </div>
+    </>
   );
+  const blank = setup && !setup.ical && !setup.notion && !setup.google && !tasks.length; // a new install
 
   return (
     <>
@@ -201,8 +211,20 @@ export default function Today() {
           </div>
         </div>
       )}
-      <Board render={(k) => (CARD[k] ? CARD[k]() : null)} order={ap?.layout?.order} />
-      {footer}
+      {blank && (
+        <div className="card td-new">
+          <span>Connect a calendar, Notion or your portfolio to fill this page.</span>
+          <a className="btn sm acc" href="#settings">
+            Open Settings
+          </a>
+        </div>
+      )}
+      <Board
+        footer={footer}
+        render={(k) => (CARD[k] ? CARD[k]() : null)}
+        order={ap?.layout?.order}
+        off={ap?.settings?.mode === "quiet" ? ["agent"] : []}
+      />
     </>
   );
 }

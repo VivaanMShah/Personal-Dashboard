@@ -415,49 +415,52 @@ body {
   display: inline;
 }
 
-/* ---------- widget board ---------- */
+/* ---------- Today: a strip on top, a main and a side column ---------- */
 .bd-bar {
   display: flex;
   gap: 8px;
   align-items: center;
-  justify-content: flex-end;
   flex-wrap: wrap;
-  margin: -6px 0 12px;
-}
-.bd-bar.on {
+  margin-bottom: 16px;
+  position: sticky;
+  top: 8px;
+  z-index: 20;
   background: var(--card);
   border: var(--bw) dashed var(--edge);
   border-radius: var(--r);
-  padding: 8px;
-  margin-top: 0;
+  padding: 8px 12px;
 }
 .board {
+  --gap: 18px;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  grid-auto-rows: var(--row);
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  align-items: start;
   gap: var(--gap);
-  grid-auto-flow: row dense;
+}
+.bcol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+.bcol.z-top,
+.bcol:only-child,
+.bcol.z-top + .bcol:last-child {
+  grid-column: 1 / -1;
+}
+.board.editing .bcol {
+  align-self: stretch;
+  min-height: 90px;
+  outline: 2px dashed var(--line-2);
+  outline-offset: 6px;
+  border-radius: var(--r);
 }
 .wg {
   position: relative;
   min-width: 0;
-  min-height: 0;
 }
 .wg > .card {
-  height: 100%;
   margin: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.wg > .card > h2:first-child {
-  position: sticky;
-  top: -18px;
-  z-index: 3;
-  background: var(--card);
-  margin: -18px -20px 10px;
-  padding: 14px 20px 10px;
-  border-bottom: var(--bw) solid var(--edge);
 }
 .board.editing .wg {
   cursor: grab;
@@ -495,9 +498,9 @@ body {
   flex: 1;
 }
 .bd-tag button {
-  border: var(--bw) solid var(--edge);
-  background: var(--card);
-  color: var(--ink);
+  border: 1.5px solid currentColor;
+  background: none;
+  color: inherit;
   border-radius: 4px;
   cursor: pointer;
   font-weight: 700;
@@ -507,51 +510,16 @@ body {
   background: var(--hot);
   color: #fff;
 }
-.bd-grip {
-  position: absolute;
-  right: -6px;
-  bottom: -6px;
-  z-index: 5;
-  width: 22px;
-  height: 22px;
-  cursor: nwse-resize;
-  touch-action: none;
-  background: var(--pop);
-  border: var(--bw) solid var(--edge);
-  border-radius: 4px;
-  box-shadow: var(--sh-sm);
-}
-.bd-grip::after {
-  content: "";
-  position: absolute;
-  inset: 4px;
-  border-right: var(--bw) solid var(--edge);
-  border-bottom: var(--bw) solid var(--edge);
-}
 @media (max-width: 960px) {
   .board {
     grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: auto;
   }
-  .wg {
-    grid-column: auto !important;
-    grid-row: auto !important;
-  }
-  .wg > .card {
-    height: auto;
-    max-height: 80vh;
-  }
-  .bd-bar {
+  .bd-edit {
     display: none;
   }
 }
 [data-density="compact"] .board {
-  --gap: 12px !important;
-}
-[data-density="compact"] .wg > .card > h2:first-child {
-  top: -13px;
-  margin: -13px -15px 8px;
-  padding: 10px 15px 8px;
+  --gap: 12px;
 }
 
 /* ---------- brief ---------- */
@@ -1045,7 +1013,6 @@ a.mk-row:hover,
 .btn.acc,
 .tog.on,
 .al-t.on,
-.bf-hero,
 .bd-tag,
 .msg.u,
 .stat,
@@ -2596,19 +2563,8 @@ a.dk-row:hover .dk-at {
     box-shadow: var(--sh-sm);
   }
 
-  /* Today: cards grow to fit instead of scrolling inside themselves */
   .board {
-    gap: 14px !important;
-  }
-  .wg > .card {
-    max-height: none;
-    overflow: visible;
-  }
-  .wg > .card > h2:first-child {
-    position: static;
-    margin: 0 0 12px;
-    padding: 0;
-    background: none;
+    --gap: 14px;
   }
   .al-kbtn {
     display: inline-flex;
@@ -2908,7 +2864,6 @@ a.dk-row:hover .dk-at {
     .tab.on,
     .tog.on,
     .al-t.on,
-    .bf-hero,
     .bd-tag,
     .msg.u,
     .stat,
@@ -3027,7 +2982,6 @@ a.dk-row:hover .dk-at {
   border: 0;
   border-radius: 7px;
 }
-:root:not([data-style="bold"]) .wg > .card > h2:first-child,
 :root:not([data-style="bold"]) .mkt-top > .card > h2:first-child {
   border-bottom-color: var(--line);
 }
@@ -3144,11 +3098,6 @@ a.dk-row:hover .dk-at {
   background: var(--card);
   box-shadow: var(--shadow-lg);
   border-color: var(--line-2);
-}
-:root:not([data-style="bold"]) .bd-grip {
-  background: var(--acc);
-  border-color: transparent;
-  box-shadow: none;
 }
 :root:not([data-style="bold"]) .toast {
   background: var(--ink);
@@ -4927,33 +4876,18 @@ button.chip {
   text-underline-offset: 3px;
 }
 
-/* ================= Today: agent notes as a reader ================= */
-.nt-wrap {
-  display: grid;
-  grid-template-columns: minmax(200px, 0.8fr) minmax(0, 2fr);
-  gap: 18px;
-  min-height: 0;
-  flex: 1;
-}
-.nt-side {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.nt-side .nt-list {
-  flex: 1;
-}
+/* ================= Today: agent notes, a short list; one opens in a panel ================= */
 .nt-row {
   border-bottom: 1px solid var(--line) !important;
 }
-.nt-b {
-  grid-template-columns: minmax(0, 1fr) !important;
-  gap: 1px !important;
-  padding: 8px 6px !important;
-  border-radius: var(--r-sm);
+.nt-row:last-child {
+  border-bottom: 0 !important;
 }
-.nt-row.open .nt-b {
-  background: var(--card-2);
+.nt-b {
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  gap: 12px !important;
+  padding: 9px 6px !important;
+  border-radius: var(--r-sm);
 }
 .nt-row.new .nt-t::before {
   content: "";
@@ -4962,31 +4896,51 @@ button.chip {
   height: 6px;
   border-radius: 50%;
   background: var(--acc);
-  margin: 0 6px 2px 0;
+  margin: 0 8px 2px 0;
 }
 .nt-s {
-  font-size: 11.5px !important;
+  font-size: 12px !important;
   font-family: var(--sans) !important;
 }
+.nt-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+.nt-end .nt-rs {
+  margin: 0 0 0 auto;
+}
+.nt-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 89;
+  background: rgba(0, 0, 0, 0.45);
+}
 .nt-read {
-  min-width: 0;
-  overflow: auto;
-  padding: 2px 4px 8px 18px;
-  border-left: 1px solid var(--line);
-  font-size: 14.5px;
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 90;
+  width: min(720px, 92vw);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--card);
+  border-left: var(--bw) solid var(--edge);
+  padding: 0 28px 40px;
+  font-size: 15px;
   line-height: 1.62;
+  animation: sheet-in 0.2s ease-out;
 }
 .nt-read h3 {
-  font: 600 21px/1.25 var(--head);
+  font: 600 22px/1.25 var(--head);
   letter-spacing: -0.02em;
   margin: 4px 0 10px;
 }
 .nt-rk {
-  font-size: 11.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--acc);
-  font-weight: 650;
+  font-size: 12px;
+  color: var(--dim);
 }
 .nt-read :is(h1, h2) {
   font-size: 15px;
@@ -4995,18 +4949,174 @@ button.chip {
 .nt-foot {
   margin-top: 14px;
 }
-@media (max-width: 760px) {
-  .nt-wrap {
-    grid-template-columns: 1fr;
+.sheet-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -28px 12px;
+  padding: 12px 22px 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line-2);
+}
+.sheet-back {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 600 15px var(--sans, inherit);
+  padding: 4px 6px;
+  cursor: pointer;
+}
+@keyframes sheet-in {
+  from {
+    transform: translateX(22%);
+    opacity: 0;
   }
+}
+@media (prefers-reduced-motion: reduce) {
   .nt-read {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-    padding: 12px 0 0;
+    animation: none;
   }
-  .nt-side .nt-list {
-    max-height: 180px;
+}
+
+/* Now: what's next on the left, the focus timer on the right */
+.card.now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 28px;
+}
+.card.now .now-what {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.card.now .now-do {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.card.now .now-a {
+  margin-top: 0;
+}
+.card.now .now-t {
+  margin-bottom: 0;
+}
+.card.now .now-st {
+  margin-top: 4px;
+}
+.card.now.on .now-do {
+  flex: 1 1 260px;
+}
+.tk-older {
+  margin: 6px 0 0 14px;
+  font-size: 12.5px;
+}
+.td-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.card .chk {
+  border-color: var(--dim);
+}
+/* news in a wide column: picture beside the headline, then the list in two columns */
+@container (min-width: 640px) {
+  .hl-cols.one .hl-lead:not(.noimg) {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr;
+    align-items: center;
   }
+  .hl-cols.one .hl-lead:not(.noimg) .hl-img {
+    border-bottom: 0;
+    border-right: 1.5px solid var(--edge);
+  }
+  .hl-cols.one .hl-lead-t {
+    padding: 14px 18px;
+  }
+  .hl-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 28px;
+  }
+  .hl-item + .hl-item {
+    border-top: 0;
+  }
+  .hl-item:nth-child(n + 3) {
+    border-top: 1px solid var(--line-2);
+  }
+}
+/* ideas in the brief: one line each, not a box each */
+.bf-ideas .idea {
+  border: 0;
+  background: none;
+  padding: 8px 0;
+}
+.bf-ideas .idea::before {
+  display: none;
+}
+.bf-ideas .idea-list {
+  gap: 0;
+}
+.bf-ideas .idea-b p {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.bf-ideas .idea-b {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: center;
+}
+.bf-ideas .idea-b > :is(b, p, .idea-ok) {
+  grid-column: 1;
+}
+.bf-ideas .idea-act {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  margin: 0;
+  padding: 0;
+}
+.idea-b p b {
+  display: inline;
+  font-size: inherit;
+  margin: 0;
+}
+.nt-acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+/* the brief: a plain header and plain sections, not boxes inside a box */
+:root .brief-card .bf-hero {
+  position: static;
+  background: none;
+  color: var(--ink);
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+:root .brief-card.collapsed .bf-hero {
+  padding-bottom: 12px;
+}
+:root .brief-card h2.bf-title {
+  color: var(--ink);
+  font-size: 18px;
+}
+:root .brief-card :is(.bf-sec, .bf-body .bf-sec) {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
+.brief-card .bf-body {
+  display: grid;
+  gap: 18px;
 }
 
 /* ================= Today: focus on this PC ================= */
@@ -5633,12 +5743,6 @@ a.st-doc:hover {
 }
 
 /* ---------------- Autopilot card (Today) ---------------- */
-.board.auto {
-  grid-auto-flow: row dense;
-}
-.board .wg {
-  transition: transform 0.25s ease;
-}
 .card.ap {
   display: flex;
   flex-direction: column;
@@ -5937,8 +6041,6 @@ a.st-doc:hover {
   }
 
   /* desktop-only controls */
-  .bd-bar,
-  .now h2 .r,
   .now-ob {
     display: none !important;
   }
@@ -5981,61 +6083,20 @@ a.st-doc:hover {
     margin: 0;
   }
 
-  /* Agent notes: a list; a note opens as a full-screen sheet */
-  .nt-wrap {
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
+  /* a note opens full screen */
   .nt-read {
-    display: none !important;
-  }
-  .nt-read.sheet.on {
-    display: block !important;
-    position: fixed;
-    inset: 0;
-    z-index: 90;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    width: 100%;
+    border: 0;
     background: var(--bg);
     padding: 0 18px calc(40px + env(safe-area-inset-bottom));
-    animation: sheet-in 0.22s ease-out;
-    border: 0 !important;
-    max-height: none !important;
   }
   .sheet-bar {
-    position: sticky;
-    top: 0;
-    z-index: 2;
     margin: 0 -18px 12px;
     padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border-bottom: 1px solid var(--line-2, rgba(127, 127, 127, 0.25));
-  }
-  .sheet-back {
-    border: 0;
-    background: none;
-    color: var(--ink-r);
-    font: 600 16px var(--sans, inherit);
-    padding: 6px 4px;
-    cursor: pointer;
-  }
-  .nt-read.sheet h3 {
-    font-size: 22px;
-    line-height: 1.25;
+    background: var(--bg);
   }
   body.sheet-open {
     overflow: hidden;
-  }
-  @keyframes sheet-in {
-    from {
-      transform: translateX(22%);
-      opacity: 0;
-    }
-    to {
-      transform: none;
-      opacity: 1;
-    }
   }
 
   /* Autopilot card on a phone: one column, ideas first */
@@ -6046,12 +6107,6 @@ a.st-doc:hover {
     font-size: 12px;
   }
 }
-@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
-  .nt-read.sheet.on {
-    animation: none;
-  }
-}
-
 /* ---------- header power button (Power.jsx) ---------- */
 .pw {
   position: relative;

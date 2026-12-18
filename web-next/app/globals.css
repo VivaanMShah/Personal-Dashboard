@@ -18,7 +18,7 @@
   --hot: #e5484d;
   --warn: #d97706;
   --blue: #3b82f6;
-  --carmen: #f97316;
+  --canvas: #f97316;
   --up: #15803d;
   --up-soft: rgba(21, 128, 61, 0.1);
   --down: #dc2626;
@@ -450,7 +450,7 @@ textarea {
   border: 1px solid transparent;
   background:
     linear-gradient(var(--card), var(--card)) padding-box,
-    linear-gradient(135deg, var(--acc), var(--acc-2) 50%, var(--carmen)) border-box;
+    linear-gradient(135deg, var(--acc), var(--acc-2) 50%, var(--canvas)) border-box;
 }
 .brief-card::before {
   content: "";
@@ -967,8 +967,8 @@ textarea {
   color: var(--acc);
 }
 .bf-today .bf-ic {
-  background: color-mix(in srgb, var(--carmen) 15%, transparent);
-  color: var(--carmen);
+  background: color-mix(in srgb, var(--canvas) 15%, transparent);
+  color: var(--canvas);
 }
 
 .bf-world .bf-ic {
@@ -2081,6 +2081,14 @@ a.mk-row:hover {
     transform: translateY(-3px);
   }
 }
+.tk-read {
+  width: 100%;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.tk-views {
+  margin-bottom: 4px;
+}
 .tk-err {
   width: 100%;
   font-size: 12.5px;
@@ -2687,7 +2695,7 @@ a.mk-row:hover {
   padding: 5px 6px;
 }
 
-/* "Did you hand it in?" (past-due Carmen/Notion items) */
+/* "Did you hand it in?" (past-due Canvas/Notion items) */
 .tk-ask {
   border: 1px solid color-mix(in srgb, var(--acc) 40%, var(--line));
   background: color-mix(in srgb, var(--acc) 7%, var(--card));

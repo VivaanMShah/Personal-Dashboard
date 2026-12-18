@@ -147,7 +147,7 @@ function Breaking({ now }) {
   return (
     <div className="hl-col bk">
       <div className="bk-meta">
-        {d.source === "reddit" ? "Reddit" : "News search (add Reddit keys in config.toml)"} · checked{" "}
+        {d.source === "reddit" ? "Reddit" : "News search (add Reddit keys in Settings)"} · checked{" "}
         {d.checked ? ago(d.checked, now) : "—"}
       </div>
       {!items.length && <div className="empty">Nothing big yet. The model checks every 2 minutes.</div>}

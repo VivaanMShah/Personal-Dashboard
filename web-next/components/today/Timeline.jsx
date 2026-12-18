@@ -1,9 +1,9 @@
 "use client";
 // Sideways calendar (like Notion's timeline): days run left to right, one lane per course/source,
 // each deadline is a pill on its day.
-// Notion tasks are editable right here, like in Notion:
+// Notion tasks and your own are editable right here:
 //   drag a pill to another day to move it · click it to edit · click an empty day to add one.
-// Carmen/calendar items are read-only (click opens them).
+// Canvas assignments and calendar events are read-only (click opens them).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, due as dueDate } from "../shared/api";
 
@@ -20,7 +20,11 @@ const pad = (n) => String(n).padStart(2, "0");
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const hasTime = (s) => /T\d{2}:\d{2}/.test(s || "");
-const isNotion = (t) => t.source === "notion" && t.id;
+/** Notion tasks and your own list can be changed here; Canvas and calendar items can't. */
+export const canEdit = (t) => !!t.id && (t.source === "notion" || t.source === "mine");
+/** Save changes ({title, due, status, priority, type}) to wherever the task lives. */
+export const patchTask = (t, body) =>
+  api(t.source === "mine" ? `/api/tasks/${t.id}` : `/api/notion/tasks/${t.id}`, "PATCH", body);
 
 /** Same time of day, new date. Date-only stays date-only. */
 function moveDue(due, days) {
@@ -29,15 +33,17 @@ function moveDue(due, days) {
   return hasTime(due) ? `${ymd(d)}T${hm(d)}` : ymd(d);
 }
 
-function Editor({ ed, meta, onClose, onSaved }) {
+export function Editor({ ed, meta: notionMeta, onClose, onSaved }) {
   const t = ed.task;
+  const local = t ? t.source === "mine" : !notionMeta?.enabled; // your own list: only High or nothing for priority
+  const meta = local ? { priorities: ["High"] } : notionMeta;
   const d0 = t?.due ? dueDate(t.due) : ed.day;
   const [f, setF] = useState({
     title: t?.title || "",
     date: d0 ? ymd(d0) : "",
     time: t?.due && hasTime(t.due) ? hm(dueDate(t.due)) : "",
     status: t?.status || "",
-    priority: t?.priority || "",
+    priority: local ? (t?.priority === 1 ? "High" : "") : t?.priority || "",
     type: t?.type || "",
   });
   const [busy, setBusy] = useState("");
@@ -76,7 +82,14 @@ function Editor({ ed, meta, onClose, onSaved }) {
     if (!f.title.trim()) return setErr("Give it a name");
     if (!t)
       return run("save", () =>
-        api("/api/notion/tasks", "POST", { title: f.title, due, priority: f.priority || null, type: f.type || null }),
+        local
+          ? api("/api/tasks", "POST", { title: f.title, due, priority: f.priority ? 1 : 2 })
+          : api("/api/notion/tasks", "POST", {
+              title: f.title,
+              due,
+              priority: f.priority || null,
+              type: f.type || null,
+            }),
       );
     const body = {};
     if (f.title !== t.title) body.title = f.title;
@@ -87,10 +100,12 @@ function Editor({ ed, meta, onClose, onSaved }) {
       : null;
     if (due !== oldDue) body.due = due;
     if (f.status && f.status !== t.status) body.status = f.status;
-    if (f.priority !== (t.priority || "")) body.priority = f.priority || null;
+    if (local) {
+      if (!!f.priority !== (t.priority === 1)) body.priority = f.priority ? 1 : 2;
+    } else if (f.priority !== (t.priority || "")) body.priority = f.priority || null;
     if (f.type !== (t.type || "")) body.type = f.type || null;
     if (!Object.keys(body).length) return onClose();
-    return run("save", () => api(`/api/notion/tasks/${t.id}`, "PATCH", body));
+    return run("save", () => patchTask(t, body));
   };
 
   // keep the popover on screen
@@ -101,8 +116,8 @@ function Editor({ ed, meta, onClose, onSaved }) {
   return (
     <form className="tl-ed" ref={box} style={{ left, top, width: W }} onSubmit={save}>
       <div className="tl-ed-h">
-        <span className="tk-nlogo">N</span>
-        {t ? "Edit task" : "New Notion task"}
+        {!local && <span className="tk-nlogo">N</span>}
+        {t ? "Edit task" : local ? "New task" : "New Notion task"}
       </div>
       <input className="input tl-ed-title" value={f.title} onChange={set("title")} placeholder="Task name" />
       <div className="tl-ed-grid">
@@ -154,7 +169,9 @@ function Editor({ ed, meta, onClose, onSaved }) {
             type="button"
             className="btn sm"
             disabled={!!busy}
-            onClick={() => run("done", () => api(`/api/notion/tasks/${t.id}/status`, "POST", {}))}
+            onClick={() =>
+              run("done", () => api(local ? `/api/tasks/${t.id}/done` : `/api/notion/tasks/${t.id}/status`, "POST", {}))
+            }
           >
             {busy === "done" ? "…" : "✓ Done"}
           </button>
@@ -183,7 +200,7 @@ export default function Timeline({ tasks, now, laneOf, colorOf, kindIcon, onOpen
   const [ed, setEd] = useState(null); // {task?, day?, x, y}
   const [ghost, setGhost] = useState(null); // {lane, day} under the mouse, for "click to add"
   const scroller = useRef(null);
-  const editable = !!meta?.enabled;
+  const home = meta?.enabled ? "Notion" : "Mine"; // where a new task goes
   useEffect(() => {
     try {
       setZoom(localStorage.getItem("tl-zoom") || "2w");
@@ -207,10 +224,9 @@ export default function Timeline({ tasks, now, laneOf, colorOf, kindIcon, onOpen
   }, [now.toDateString()]); // eslint-disable-line
   const dayIdx = (d) => Math.round((startOfDay(d) - start) / 864e5);
   const view = useMemo(
-    () => tasks.map((t) => (isNotion(t) && moved[t.id] ? { ...t, due: moved[t.id] } : t)),
+    () => tasks.map((t) => (canEdit(t) && moved[t.id] ? { ...t, due: moved[t.id] } : t)),
     [tasks, moved],
   );
-  const undated = view.filter((t) => isNotion(t) && !t.due);
 
   // lanes -> rows: greedy packing so pills in the same lane never overlap
   const lanes = useMemo(() => {
@@ -224,7 +240,7 @@ export default function Timeline({ tasks, now, laneOf, colorOf, kindIcon, onOpen
       if (!m.has(lane)) m.set(lane, []);
       m.get(lane).push({ t, d, x: i * W + 4 });
     }
-    if (editable && !m.has("Notion")) m.set("Notion", []); // always a row to drop new Notion tasks into
+    if (!m.has(home)) m.set(home, []); // always a row to add new tasks into
     const out = [];
     for (const [name, items] of m) {
       items.sort((a, b) => a.d - b.d);
@@ -241,15 +257,15 @@ export default function Timeline({ tasks, now, laneOf, colorOf, kindIcon, onOpen
       out.push({ name, items, rows: Math.max(1, rowsEnd.length), first: items[0]?.d || new Date(8.64e15) });
     }
     return out.sort((a, b) => a.first - b.first);
-  }, [view, zoom, start, editable]); // eslint-disable-line
+  }, [view, zoom, start, home]); // eslint-disable-line
 
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollLeft = Math.max(0, W - 8);
   }, [zoom]);
 
-  // ---- drag a Notion pill to another day ----
+  // ---- drag one of your tasks to another day ----
   const down = (e, t) => {
-    if (!isNotion(t) || e.button !== 0) return;
+    if (!canEdit(t) || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setDrag({ id: t.id, x0: e.clientX, dx: 0 });
   };
@@ -264,7 +280,7 @@ export default function Timeline({ tasks, now, laneOf, colorOf, kindIcon, onOpen
     const nd = moveDue(t.due, days);
     setMoved((m) => ({ ...m, [t.id]: nd }));
     try {
-      await api(`/api/notion/tasks/${t.id}`, "PATCH", { due: nd });
+      await patchTask(t, { due: nd });
       onChanged?.();
     } catch (x) {
       setMoved((m) => {
@@ -272,21 +288,21 @@ export default function Timeline({ tasks, now, laneOf, colorOf, kindIcon, onOpen
         delete n[t.id];
         return n;
       });
-      alert(`Couldn't move it in Notion: ${x.message || x}`);
+      alert(`Couldn't move it: ${x.message || x}`);
     }
   };
 
-  // ---- click an empty day to add a Notion task ----
+  // ---- click an empty day to add a task ----
   const dayAt = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     return Math.floor((e.clientX - r.left) / W);
   };
   const rowHover = (e, lane) => {
-    if (!editable || e.target !== e.currentTarget) return setGhost(null);
+    if (e.target !== e.currentTarget) return setGhost(null);
     setGhost({ lane, day: dayAt(e) });
   };
   const rowClick = (e) => {
-    if (!editable || e.target !== e.currentTarget) return;
+    if (e.target !== e.currentTarget) return;
     const day = new Date(start);
     day.setDate(day.getDate() + dayAt(e));
     setEd({ day, x: e.clientX, y: e.clientY });
@@ -358,7 +374,7 @@ export default function Timeline({ tasks, now, laneOf, colorOf, kindIcon, onOpen
               {lanes.map((l) => (
                 <div
                   key={l.name}
-                  className={`tl-row ${editable ? "can-add" : ""}`}
+                  className="tl-row can-add"
                   style={{ height: l.rows * ROW + 10, "--c": colorOf(l.name) }}
                   onPointerMove={(e) => {
                     move(e);
@@ -372,28 +388,28 @@ export default function Timeline({ tasks, now, laneOf, colorOf, kindIcon, onOpen
                     </span>
                   )}
                   {l.items.map(({ t, d, x, row }) => {
-                    const late = d < now;
-                    const soon = !late && d - now < 864e5;
+                    const late = d < now && t.source !== "calendar";
+                    const soon = !late && t.source !== "calendar" && d - now < 864e5;
                     const dragging = drag?.id === t.id && t.id;
                     const shift = dragging ? Math.round(drag.dx / W) : 0;
                     return (
                       <button
                         key={t.key || `mine-${t.id}`}
-                        className={`tl-p ${late ? "late" : soon ? "soon" : ""} ${t.kind === "exam" ? "exam" : ""} ${isNotion(t) ? "edit" : ""} ${dragging ? "drag" : ""}`}
+                        className={`tl-p ${late ? "late" : soon ? "soon" : ""} ${t.kind === "exam" ? "exam" : ""} ${canEdit(t) ? "edit" : ""} ${dragging ? "drag" : ""}`}
                         style={{
                           left: x,
                           top: 5 + row * ROW,
                           maxWidth: PILL,
                           transform: dragging ? `translateX(${drag.dx}px)` : undefined,
                         }}
-                        title={`${t.title}\nDue ${d.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}${isNotion(t) ? "\nDrag to move · click to edit" : ""}`}
+                        title={`${t.title}\n${t.source === "calendar" ? "" : "Due "}${d.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}${canEdit(t) ? "\nDrag to move · click to edit" : ""}`}
                         onPointerDown={(e) => down(e, t)}
                         onPointerMove={move}
                         onPointerUp={(e) => up(e, t)}
                         onPointerCancel={() => setDrag(null)}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (!isNotion(t)) onOpen(t);
+                          if (!canEdit(t)) onOpen(t);
                         }}
                       >
                         <span className="tl-ic">{kindIcon(t)}</span>
@@ -413,22 +429,6 @@ export default function Timeline({ tasks, now, laneOf, colorOf, kindIcon, onOpen
           </div>
         </div>
       </div>
-      {!!undated.length && (
-        <div className="tl-nodate">
-          <span className="tl-k">No date</span>
-          {undated.map((t) => (
-            <button
-              key={t.key}
-              className="tl-p edit static"
-              onClick={(e) => setEd({ task: t, x: e.clientX, y: e.clientY })}
-              title="Click to set a date"
-            >
-              <span className="tl-ic">◇</span>
-              <span className="tl-t">{t.title}</span>
-            </button>
-          ))}
-        </div>
-      )}
       {ed && <Editor ed={ed} meta={meta} onClose={() => setEd(null)} onSaved={() => onChanged?.()} />}
     </div>
   );

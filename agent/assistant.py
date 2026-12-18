@@ -20,7 +20,7 @@ from .llm import json_list
 
 SUGGEST_FILE = DATA / "suggestions.json"
 
-RULES = """You can change {name}'s OWN task list (tasks tagged "mine #id"). Carmen/Notion/calendar items are read-only,
+RULES = """You can change {name}'s OWN task list (tasks tagged "mine #id"). Canvas/Notion/calendar items are read-only,
 but you may add a "mine" task that helps with them (e.g. "Start HW 5 draft").
 To act, end your reply with a line `ACTIONS:` followed by a JSON list on one line. Allowed:
 {"type":"add_task","title":"...","due":"YYYY-MM-DDTHH:MM" or null,"priority":1 or 2}
@@ -35,15 +35,15 @@ ASK_SYSTEM = (
     "Put a date on any market or news info.\n\n" + RULES
 )
 
-SUGGEST_PROMPT = """It is {now}. Look at {name}'s dashboard and give 3 to 5 ideas that would help them right now:
+SUGGEST_PROMPT = """It is {now}. Look at {name}'s dashboard and give 1 to 3 ideas that would really help them right now:
 what to do next, things about to slip, work worth splitting up, a smarter order for the week, or a habit to improve.
 Return ONLY a JSON list. Each item:
 {{"title": "2 to 5 words", "text": "one short sentence with the why (name the task and the day/time)",
   "kind": "next" | "plan" | "risk" | "habit" | "market", "action": <one allowed action or null>}}
 kind: next = do this now, plan = schedule or split work, risk = something about to slip, habit = a better routine,
 market = only if a market move matters to them.
-At least 3 items MUST include an action they can accept with one click, usually an add_task that
-creates a concrete step with a sensible due time before the real deadline (e.g. "Start EWA 10 draft", due tomorrow 4pm).
+Skip the obvious: never repeat a task they already have, and return fewer ideas (or []) when nothing stands out.
+Add an action only when it's a real new step (e.g. "Start EWA 10 draft", due tomorrow 4pm).
 
 {rules}
 
@@ -169,17 +169,16 @@ def _local(cfg):
 
 
 def suggestions(snap, cfg, force=False, engine=None):
-    """Cached; regenerated at most every 3 hours unless forced.
+    """Only written when you ask (force). Otherwise today's ideas if there are any, else none.
     engine: "local" (default: Basalt; Claude only if [ai] claude_fallback) or "claude" (tests / explicit calls only)."""
     engine = engine or "local"
     try:
         cached = json.loads(SUGGEST_FILE.read_text(encoding="utf-8"))
-        age = (datetime.now() - datetime.fromisoformat(cached["at"])).total_seconds() / 3600
-        by_claude = (cached.get("source") or {}).get("engine") == "claude"
-        if not force and age < 3 and not (by_claude and engine == "local"):  # old Claude ideas get redone locally
-            return cached
+        fresh = datetime.fromisoformat(cached["at"]).date() == datetime.now().date()
     except Exception:
-        cached = None
+        cached, fresh = None, False
+    if not force:
+        return cached if fresh else {"at": None, "items": [], "source": None, "note": ""}
     prompt = config.personal(SUGGEST_PROMPT, cfg).format(
         now=datetime.now().strftime("%a %b %d %Y, %I:%M %p"),
         rules=config.personal(RULES, cfg),

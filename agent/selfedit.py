@@ -182,7 +182,7 @@ def _build(pid: str, session_factory=None):
 
         prompt = (
             f"You are editing a copy of my personal dashboard (FastAPI backend in agent/, Next.js page in web-next/). "
-            f"Read README.md and CLAUDE.md first for the layout. Make this change, keeping the existing style and patterns:\n\n"
+            f"Read docs/DETAILS.md and CLAUDE.md first for the layout. Make this change, keeping the existing style and patterns:\n\n"
             f"{request_text(p)}\n\nRules: only edit files; you can't run commands (they're denied), so don't try. Keep it small. "
             "When done, reply with a short summary of what you changed and which files."
         )

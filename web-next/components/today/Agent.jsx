@@ -145,6 +145,7 @@ export default function Agent({ data, reload }) {
         <span className="r">
           <span className="seg sm">
             {[
+              ["quiet", "Quiet"],
               ["act", "Act"],
               ["suggest", "Suggest"],
             ].map(([k, l]) => (
@@ -152,7 +153,13 @@ export default function Agent({ data, reload }) {
                 key={k}
                 className={d.settings.mode === k ? "on" : ""}
                 onClick={() => mode(k)}
-                title={k === "act" ? "It does things on its own (all undoable)" : "It only suggests; you accept"}
+                title={
+                  {
+                    quiet: "Hides this card. You just get a fresh brief when you come back",
+                    act: "It does things on its own (all undoable)",
+                    suggest: "It only suggests; you accept",
+                  }[k]
+                }
               >
                 {l}
               </button>

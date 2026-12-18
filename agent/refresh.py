@@ -36,6 +36,33 @@ def _safe(fn, *a):
         return [], f"{type(e).__name__}: {e}"[:200]
 
 
+def _agenda(res, errors, prev):
+    """(assignments, events) from Google Calendar and the iCal links. The same event in both shows once, and a calendar
+    that failed this round keeps what it had in `prev` (the last snapshot) instead of vanishing."""
+    google, google_err = res["calendar"]
+    ical, ical_errs = res["ical"][0] or ([], [])
+    if ical_errs:
+        errors["ical"] = "; ".join(ical_errs)
+    today = datetime.now().date().isoformat()
+    old = [x for x in prev.get("tasks", []) + prev.get("calendar", []) if (x.get("due") or "")[:10] >= today]
+    if google_err:
+        google = [x for x in old if x.get("via") == "google"]
+    if (ical_errs or res["ical"][1]) and not ical:
+        ical = [x for x in old if x.get("via") == "ical"]
+    items = {}
+    for x in ical + google:
+        items.setdefault((x.get("uid") or x["title"], x["due"][:10]), x)
+    items = by_due(items.values())
+    return [x for x in items if x["source"] == "canvas"], [x for x in items if x["source"] == "calendar"]
+
+
+def _tasks(outside):
+    """Your own tasks plus the ones from outside, minus those you marked as submitted."""
+    hidden = task_store.dismissed_keys()
+    mine = [{**t, "source": "mine"} for t in task_store.list_tasks()]
+    return by_due(mine + [t for t in outside if task_store.task_key(t) not in hidden])
+
+
 def run(force_brief=False, with_brief=True):
     """Full refresh: every source in parallel, then the brief (if due). Returns the new snapshot."""
     if not _lock.acquire(blocking=False):
@@ -47,7 +74,7 @@ def run(force_brief=False, with_brief=True):
         jobs = {
             "calendar": (sources.calendar, cfg),
             "gmail": (sources.gmail, cfg),
-            "carmen": (sources.fetch_carmen, cfg),
+            "ical": (sources.fetch_ical, cfg),
             "notion": (sources.fetch_notion, cfg),
             "market": (sources.fetch_market, markets.all_symbols(lists)),
             "news_market": (sources.fetch_news, nw["market_feeds"], nw.get("per_feed", 6)),
@@ -64,17 +91,12 @@ def run(force_brief=False, with_brief=True):
             if feed_errs:
                 errors[k] = "; ".join(feed_errs)[:300]
 
-        mine = [{**t, "source": "mine"} for t in task_store.list_tasks()]
-        hidden = task_store.dismissed_keys()  # items you marked as submitted
-        auto = [
-            t for t in res["carmen"][0] + res["notion"][0] + res["calendar"][0] if task_store.task_key(t) not in hidden
-        ]
-        tasks = by_due(mine + auto)
+        work, events = _agenda(res, errors, read() or {})
 
         snap = {
             "updated": datetime.now().isoformat(timespec="seconds"),
-            "tasks": tasks,
-            "calendar": res["calendar"][0],
+            "tasks": _tasks(work + res["notion"][0]),
+            "calendar": events,
             "email": [m for m in res["gmail"][0] if not m.get("hidden")],
             "email_hidden": [m for m in res["gmail"][0] if m.get("hidden")],
             **markets.build_lists(lists, res["market"][0]),
@@ -95,10 +117,10 @@ def run(force_brief=False, with_brief=True):
 
 
 def refresh_tasks():
-    """Quick pass for deadlines only (Carmen, Notion, Google Calendar), every ~90s. No news/markets, no Claude."""
+    """Quick pass for deadlines only (iCal links, Notion, Google Calendar), every ~90s. No news/markets, no Claude."""
     cfg = load()
     jobs = {
-        "carmen": (sources.fetch_carmen, cfg),
+        "ical": (sources.fetch_ical, cfg),
         "notion": (sources.fetch_notion, cfg),
         "calendar": (sources.calendar, cfg),
     }
@@ -111,25 +133,16 @@ def refresh_tasks():
         snap = read()
         if not snap:
             return None
-        hidden = task_store.dismissed_keys()
-        mine = [{**t, "source": "mine"} for t in task_store.list_tasks()]
-        auto = [
-            t for t in res["carmen"][0] + res["notion"][0] + res["calendar"][0] if task_store.task_key(t) not in hidden
-        ]
         errors = snap.setdefault("errors", {})
         for k in jobs:
             errors.pop(k, None)
             if res[k][1]:
                 errors[k] = res[k][1]
-        # a source that failed this round keeps its last good items instead of vanishing
-        for k, src in (("carmen", "carmen"), ("notion", "notion")):
-            if res[k][1]:
-                auto += [t for t in snap.get("tasks", []) if t.get("source") == src]
-        if res["calendar"][1]:
-            auto += [t for t in snap.get("tasks", []) if t.get("source") in ("calendar", "google")]
-        snap["tasks"] = by_due(mine + auto)
-        if not res["calendar"][1]:
-            snap["calendar"] = res["calendar"][0]
+        work, events = _agenda(res, errors, snap)
+        notion = res["notion"][0]
+        if res["notion"][1]:  # failed this round: keep the last good ones
+            notion = [t for t in snap.get("tasks", []) if t.get("source") == "notion"]
+        snap["tasks"], snap["calendar"] = _tasks(work + notion), events
         snap["tasks_updated"] = datetime.now().isoformat(timespec="seconds")
         _write(snap)
         return snap
