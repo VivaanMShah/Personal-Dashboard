@@ -13,6 +13,7 @@ secrets/
 *.key
 *credentials*.json
 *token*.json
+CLAUDE.md
 
 # Personal data: portfolio, chats, notes, tasks, email, history, snapshot, logs
 data/
