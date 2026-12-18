@@ -1,4 +1,4 @@
-# dash
+# Personal Dashboard
 
 My personal dashboard. It puts my tasks, calendar, email, news and stocks on one page, with an AI model running on my own PC working behind it.
 
