@@ -29,7 +29,8 @@ agent/                   the backend (Python, FastAPI). Each area is one file an
   autopilot.py           quiet by default: a fresh brief when you come back. suggest / act modes also use the model
   decisions.py           decision inbox: what needs your call, one-tap safe actions
   history.py             everything seen, in data/history.db (SQLite + FTS5), and the Ctrl+K second brain
-  markets.py             your ticker lists and Robinhood holdings (read-only)
+  markets.py             your ticker lists and holdings
+  robinhood.py           Robinhood sign-in and read-only sync of positions and cash
   heatmap.py             market heatmap tiles and price history (+ indicators.py for the math)
   research.py            research studio: everything about a ticker or topic, plus a streamed local-model note
   journal.py             investing journal: a thesis per holding, checked against news, scored vs the S&P 500
@@ -102,7 +103,8 @@ Header > sliders button > **Settings** (or open `/#settings`). Everything someon
   cloud model (OpenAI, OpenRouter, Groq...) used only while the local one is off, and the Claude Code fallback. **Test** says
   which one the dashboard would use. The Hermes bots use their own model setting in Hermes' `config.yaml`.
 - **Calendars, Notion, Google, Reddit and news, Alerts, Agent**: paste the details, Save, then Test.
-- **Portfolio**: upload a broker CSV, check what it found, then replace your positions. Robinhood's activity report
+- **Portfolio**: **Connect Robinhood** (sign in on the PC; positions and cash then sync every 30 minutes, `agent/robinhood.py`, reading
+  only, token in `secrets/`), or upload a broker CSV, check what it found, then replace your positions. Robinhood's activity report
   (Account > Reports and statements > Reports) is replayed into shares and average cost; other brokers' positions exports work too.
 
 Keys and private links are saved in `.env`, everything else in `config.toml`, and positions in `data/holdings.json`. Git

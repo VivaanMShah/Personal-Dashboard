@@ -24,6 +24,7 @@ from . import (
     markets,
     power,
     refresh,
+    robinhood,
     tasks,
     workbench,
 )
@@ -52,6 +53,7 @@ for router in (
     decisions.router,
     history.router,
     markets.router,
+    robinhood.router,
     heatmap.router,
     invest.router,
     workbench.router,

@@ -40,7 +40,8 @@ docs/DETAILS.md has the full repo map and how a request flows. One module per ar
 
 ## Robinhood holdings
 - Portfolio card reads `data/holdings.json` (gitignored), priced live by yfinance.
-- Settings > Portfolio imports a broker CSV (`markets.parse_csv`, `/api/holdings/import`): Robinhood's activity report or any positions export. That's the default way to update it.
+- Settings > Portfolio > Connect Robinhood: `agent/robinhood.py` (OAuth to Robinhood's own MCP server, token in `secrets/robinhood_token.json`, sync every 30 min in `loops.py`). The token could trade, so `_Session.call` only allows `READ_TOOLS`: never add a tool that changes anything, and never give the token or module to Hermes, OpenCode or a model.
+- Settings > Portfolio also imports a broker CSV (`markets.parse_csv`, `/api/holdings/import`): Robinhood's activity report or any positions export.
 - "Sync my Robinhood holdings": read-only via the Robinhood connector (get_accounts → get_equity_positions for the default individual account, get_portfolio for cash), then rewrite that file: `{synced_at, source:"Robinhood", account:"Individual ••last4", cash, positions:[{symbol, shares, avg_cost}]}`. Never place trades.
 
 ## Notion

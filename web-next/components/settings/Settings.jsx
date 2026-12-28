@@ -143,6 +143,84 @@ function Google({ setup, reload }) {
   );
 }
 
+// Settings > Portfolio > Robinhood: sign in on Robinhood's page, then positions and cash sync on their own (read only).
+function Robinhood() {
+  const [s, setS] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const load = useCallback(
+    () =>
+      api("/api/connect/robinhood")
+        .then(setS)
+        .catch(() => {}),
+    [],
+  );
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (!s?.waiting) return;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [s?.waiting, load]);
+  const go = async (path, method) => {
+    setBusy(true);
+    setMsg("");
+    try {
+      setS(await api(`/api/connect/robinhood${path}`, method));
+    } catch (e) {
+      setMsg(e.message);
+      load();
+    }
+    setBusy(false);
+  };
+  const live = s?.connected && !s.expired;
+  const when = s?.synced_at
+    ? new Date(s.synced_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+    : "";
+  const error = msg || s?.error;
+  return (
+    <div className="st-field">
+      <div className="st-head">
+        <b>Robinhood</b>
+        {s && (
+          <span className={`st-state ${live ? "on" : s.expired ? "st-bad" : ""}`}>
+            {live ? "Connected" : s.expired ? "Sign-in expired" : "Not connected"}
+          </span>
+        )}
+      </div>
+      <div className="st-google">
+        {live ? (
+          <button type="button" className="btn sm" disabled={busy} onClick={() => go("/sync", "POST")}>
+            {busy ? "Working…" : "Sync now"}
+          </button>
+        ) : (
+          <button type="button" className="btn sm" disabled={!s || busy} onClick={() => go("", "POST")}>
+            {s?.waiting ? "Open sign-in again" : s?.expired ? "Reconnect Robinhood" : "Connect Robinhood"}
+          </button>
+        )}
+        {s?.connected && (
+          <button type="button" className="btn sm" disabled={busy} onClick={() => go("", "DELETE")}>
+            Disconnect
+          </button>
+        )}
+      </div>
+      {error && (
+        <div className="st-bad" role="status">
+          {error}
+        </div>
+      )}
+      <div className="st-hint">
+        {s?.waiting
+          ? "Waiting for you to sign in, in the browser on the PC."
+          : live
+            ? `${when ? `${s.account}, ${s.positions} positions, synced ${when}. ` : ""}Syncs every 30 minutes and replaces hand edits and CSV uploads.`
+            : "Opens Robinhood's own sign-in on the PC, so do it there. The dashboard only reads positions and cash, but Robinhood's access isn't read-only: it could also trade in a separate Agentic account. Leave that account empty."}
+      </div>
+    </div>
+  );
+}
+
 // Settings > Portfolio: upload a broker CSV, see what it found, then replace your positions with it.
 function Portfolio() {
   const [file, setFile] = useState(null);
@@ -182,6 +260,7 @@ function Portfolio() {
         Your positions, priced live on the Markets tab. Nothing here can trade. You can also edit them by hand on the
         Portfolio card.
       </div>
+      <Robinhood />
       <div className="st-field">
         <label className="btn sm">
           {file ? "Choose another file" : "Upload a CSV"}
@@ -189,8 +268,7 @@ function Portfolio() {
         </label>
         <div className="st-hint">
           Robinhood: Account &gt; Reports and statements &gt; Reports, download the activity CSV (all time). Other
-          brokers: export your positions as CSV. Or open this folder in Claude Code with the Robinhood connector and ask
-          it to sync your holdings (read only).
+          brokers: export your positions as CSV.
         </div>
       </div>
       {found && (

@@ -40,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 
 The setup script also adds `dash` to your PATH and starts the server every time you log in. Run `dash autostart off` to stop that.
 
-Open http://127.0.0.1:8787, go to Settings, and fill in only what you use. For a portfolio, upload a CSV from your broker, or have Claude Code sync it through the Robinhood connector (read only). Calendar, email, Notion, Hermes and OpenCode are all optional.
+Open http://127.0.0.1:8787, go to Settings, and fill in only what you use. For a portfolio, upload a CSV from your broker, or press Connect Robinhood in Settings (the dashboard only reads). Calendar, email, Notion, Hermes and OpenCode are all optional.
 
 The page has no login, so keep it on your own machine and don't put it on the public internet. Settings saves your keys in `.env` and the rest in `config.toml`. Your data goes in `data/`. Git ignores all of it.
 

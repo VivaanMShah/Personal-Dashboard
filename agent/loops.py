@@ -98,7 +98,7 @@ def _inbox_tick():
 
 
 def start():
-    from . import autopilot, breaking, history, refresh
+    from . import autopilot, breaking, history, refresh, robinhood
     from .invest import loop as invest_loop
 
     def spawn(target, *args, **kw):
@@ -112,5 +112,6 @@ def start():
     spawn(_repeat, _alerts_tick, 1, 0, "alert_error")
     spawn(_repeat, history.capture, 15, 90, "history_error")  # copy what's new into data/history.db
     spawn(_repeat, _inbox_tick, 5, 60, "decisions_error")
+    spawn(_repeat, robinhood.tick, 30, 40, "robinhood_error")  # positions and cash, once you connect it
     spawn(invest_loop.loop)  # your alerts, trade ideas, screens, risk, filings, earnings dates, Hermes jobs
     spawn(autopilot.loop)

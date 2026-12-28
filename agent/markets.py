@@ -3,11 +3,12 @@
 Lists ("Indices & macro", "Watchlist", anything you add) live in data/market_lists.json and feed the Markets card
 and the heatmap. The first list is the market overview; the rest count as watchlists for move alerts.
 
-Holdings are read from data/holdings.json (synced from Robinhood by Claude, read-only) and priced live with
+Holdings are read from data/holdings.json (synced by robinhood.py, a CSV upload, or typed in) and priced live with
 yfinance. Nothing here trades.
 """
 
 import json
+import os
 import re
 import threading
 import time
@@ -144,6 +145,13 @@ def validate_holdings(positions) -> list:
         seen.add(s)
         out.append({"symbol": s, "shares": shares, "avg_cost": cost})
     return out
+
+
+def write_holdings(d: dict) -> None:
+    """Swap in a new holdings.json in one step, so nothing ever reads half a file."""
+    tmp = HOLDINGS_FILE.with_name("holdings.tmp.json")
+    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    os.replace(tmp, HOLDINGS_FILE)
 
 
 def save_positions(positions, source="Manual") -> dict:
